@@ -2,82 +2,88 @@ name: modelops
 
 services:
 
-  # ---------------------------------
-  # PostgreSQL
-  # ---------------------------------
+  # ======================================
+  # POSTGRESQL
+  # ======================================
+
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18.7-alpine
     container_name: modelops-postgres
     restart: unless-stopped
 
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-modelops}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-modelops}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
 
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
 
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data_v18:/var/lib/postgresql
       - ./docker/postgres/init/01-create-mlflow-db.sql:/docker-entrypoint-initdb.d/01-create-mlflow-db.sql:ro
 
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U ${POSTGRES_USER:-modelops} -d ${POSTGRES_DB:-modelops}
+        - pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # ---------------------------------
-  # Redis
-  # ---------------------------------
-  redis:
-    image: redis:8-alpine
-    container_name: modelops-redis
-    restart: unless-stopped
+  # ======================================
+  # RABBITMQ
+  # ======================================
 
-    command:
-      - redis-server
-      - --appendonly
-      - "yes"
-
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-
-    volumes:
-      - redis_data:/data
-
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ---------------------------------
-  # RustFS - S3-compatible storage
-  # ---------------------------------
-  rustfs:
-    image: rustfs/rustfs:latest
-    container_name: modelops-rustfs
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    container_name: modelops-rabbitmq
     restart: unless-stopped
 
     environment:
-      RUSTFS_VOLUMES: /data
-      RUSTFS_ADDRESS: 0.0.0.0:9000
-      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
-      RUSTFS_CONSOLE_ENABLE: "true"
-
-      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env}
-      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env}
-
-      # Local development only
-      RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST}
 
     ports:
-      - "${RUSTFS_API_PORT:-9000}:9000"
-      - "${RUSTFS_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+    healthcheck:
+      test:
+        - CMD
+        - rabbitmq-diagnostics
+        - -q
+        - ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ======================================
+  # RUSTFS OBJECT STORAGE
+  # ======================================
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    container_name: modelops-rustfs
+    restart: unless-stopped
+
+    command: [ "/data" ]
+
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ADDRESS: "0.0.0.0:9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY}
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+
+    ports:
+      - "127.0.0.1:${RUSTFS_API_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
 
     volumes:
       - rustfs_data:/data
@@ -89,13 +95,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 30s
 
-  # ---------------------------------
-  # Initialize S3 bucket
-  # ---------------------------------
+  # ======================================
+  # RUSTFS BUCKET INITIALIZATION
+  # ======================================
+
   rustfs-init:
-    image: amazon/aws-cli:2
+    image: amazon/aws-cli:2.42.4
     container_name: modelops-rustfs-init
     restart: "no"
 
@@ -108,19 +115,30 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
       AWS_EC2_METADATA_DISABLED: "true"
-      S3_BUCKET: ${S3_BUCKET:-modelops-mlflow-artifacts}
+      S3_BUCKET: ${S3_BUCKET}
 
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: [ "/bin/sh", "-ec" ]
 
-    command: |
-      aws --endpoint-url http://rustfs:9000 s3api create-bucket \
-        --bucket "$$S3_BUCKET" 2>/dev/null || true
+    command:
+      - |
+        if aws --endpoint-url http://rustfs:9000 s3api head-bucket \
+          --bucket "$$S3_BUCKET" >/dev/null 2>&1; then
 
-      echo "RustFS bucket initialization completed."
+          echo "Artifact bucket already exists."
 
-  # ---------------------------------
-  # MLflow Tracking Server
-  # ---------------------------------
+        else
+
+          aws --endpoint-url http://rustfs:9000 s3api create-bucket \
+            --bucket "$$S3_BUCKET"
+
+          echo "Artifact bucket created successfully."
+
+        fi
+
+  # ======================================
+  # MLFLOW TRACKING SERVER
+  # ======================================
+
   mlflow:
     build:
       context: .
@@ -132,6 +150,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
       rustfs-init:
         condition: service_completed_successfully
 
@@ -150,12 +169,14 @@ services:
       - --port
       - "5000"
       - --backend-store-uri
-      - postgresql+psycopg2://${POSTGRES_USER:-modelops}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
+      - postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
       - --artifacts-destination
-      - s3://${S3_BUCKET:-modelops-mlflow-artifacts}
+      - s3://${S3_BUCKET}
+      - --allowed-hosts
+      - "localhost:5000,127.0.0.1:5000,mlflow:5000,modelops-mlflow:5000"
 
     ports:
-      - "${MLFLOW_PORT:-5000}:5000"
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
 
     healthcheck:
       test:
@@ -168,7 +189,58 @@ services:
       retries: 5
       start_period: 30s
 
+  # ======================================
+  # FASTAPI LOCAL RUNTIME
+  # ======================================
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    container_name: modelops-api
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      rabbitmq:
+        condition: service_healthy
+
+      mlflow:
+        condition: service_healthy
+
+    environment:
+      APP_NAME: ModelOps Local Runtime
+      APP_VERSION: "0.1.0"
+      ENVIRONMENT: ${APP_ENV:-development}
+
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS}"
+
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+
+      CELERY_BROKER_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/${RABBITMQ_DEFAULT_VHOST}
+
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+
+    volumes:
+      - uploads_data:/app/data/uploads
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
 volumes:
-  postgres_data:
-  redis_data:
+  postgres_data_v18:
+  rabbitmq_data:
   rustfs_data:
+  uploads_data:
