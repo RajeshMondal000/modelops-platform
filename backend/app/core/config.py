@@ -1,3 +1,4 @@
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +14,10 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173,"
         "http://localhost:5173"
     )
+
+    pairing_code_ttl_seconds: int = 600
+
+    access_token_ttl_seconds: int = 43200
 
     model_config = SettingsConfigDict(
         extra="ignore",
