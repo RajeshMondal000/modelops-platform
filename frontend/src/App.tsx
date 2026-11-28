@@ -16,10 +16,11 @@ import {
   uploadDataset,
   previewDataset,
   deleteDataset,
+  getDatasetProfile,
   type Dataset,
   type DatasetPreview,
+  type DatasetProfile,
 } from "./services/datasets";
-
 
 function formatBytes(bytes: number): string {
 
@@ -86,6 +87,11 @@ function App() {
     useState<DatasetPreview | null>(null);
 
   const [previewLoading, setPreviewLoading] = useState(false);
+
+  const [selectedProfile, setSelectedProfile] =
+    useState<DatasetProfile | null>(null);
+
+  const [profileLoading, setProfileLoading] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -212,6 +218,7 @@ function App() {
       setDatasetTotal(0);
       setSelectedPreview(null);
       setHasSavedSession(false);
+      setSelectedProfile(null);
 
     }
   }
@@ -269,6 +276,7 @@ function App() {
     setPreviewLoading(true);
     setError(null);
     setSelectedPreview(null);
+    setSelectedProfile(null);
 
     try {
 
@@ -286,6 +294,34 @@ function App() {
 
     }
   }
+
+
+  async function handleProfile(datasetId: string) {
+
+    setProfileLoading(true);
+    setError(null);
+    setNotice(null);
+
+    setSelectedPreview(null);
+    setSelectedProfile(null);
+
+    try {
+
+      const result = await getDatasetProfile(datasetId);
+
+      setSelectedProfile(result);
+
+    } catch (err) {
+
+      setError(getErrorMessage(err));
+
+    } finally {
+
+      setProfileLoading(false);
+
+    }
+  }
+
 
 
   // ===================================
@@ -313,6 +349,10 @@ function App() {
 
       if (selectedPreview?.dataset_id === dataset.id) {
         setSelectedPreview(null);
+      }
+
+      if (selectedProfile?.dataset_id === dataset.id) {
+        setSelectedProfile(null);
       }
 
       await refreshDatasets();
@@ -773,6 +813,14 @@ function App() {
                               </button>
 
                               <button
+                                onClick={() => handleProfile(dataset.id)}
+                                disabled={profileLoading}
+                                className="rounded-md border border-emerald-400/20 px-3 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10 disabled:opacity-40"
+                              >
+                                Profile
+                              </button>
+
+                              <button
                                 onClick={() => handleDelete(dataset)}
                                 className="rounded-md border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10"
                               >
@@ -935,6 +983,332 @@ function App() {
                     )}
 
                   </>
+
+                )}
+
+              </div>
+
+            )}
+
+
+            {/* DATASET PROFILE */}
+
+            {(profileLoading || selectedProfile) && (
+
+              <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+
+                  <div>
+
+                    <h3 className="text-lg font-semibold">
+                      Dataset Profile
+                    </h3>
+
+                    {selectedProfile && (
+                      <p className="mt-1 text-sm text-slate-500">
+                        {selectedProfile.filename}
+                      </p>
+                    )}
+
+                  </div>
+
+                  <button
+                    onClick={() => setSelectedProfile(null)}
+                    className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-400 transition hover:bg-white/5"
+                  >
+                    Close
+                  </button>
+
+                </div>
+
+
+                {profileLoading ? (
+
+                  <div className="p-10 text-center text-sm text-slate-500">
+                    Analyzing dataset columns and statistics...
+                  </div>
+
+                ) : selectedProfile && (
+
+                  <div className="space-y-6 p-6">
+
+                    {/* OVERVIEW */}
+
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                        <p className="text-xs text-slate-500">Rows</p>
+                        <p className="mt-2 text-2xl font-bold">
+                          {selectedProfile.row_count.toLocaleString()}
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                        <p className="text-xs text-slate-500">Columns</p>
+                        <p className="mt-2 text-2xl font-bold">
+                          {selectedProfile.column_count}
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                        <p className="text-xs text-slate-500">Missing cells</p>
+                        <p className="mt-2 text-2xl font-bold">
+                          {selectedProfile.missing_cells.toLocaleString()}
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                        <p className="text-xs text-slate-500">Missing percentage</p>
+                        <p className="mt-2 text-2xl font-bold">
+                          {selectedProfile.missing_percentage.toFixed(2)}%
+                        </p>
+                      </div>
+
+                    </div>
+
+
+                    {/* DATA QUALITY */}
+
+                    <div className="rounded-lg border border-white/10 bg-[#080b12] p-5">
+
+                      <h4 className="font-semibold">
+                        Data Quality Summary
+                      </h4>
+
+                      <p className="mt-1 text-xs text-slate-500">
+                        Automatically detected data-quality conditions.
+                      </p>
+
+                      <div className="mt-5 grid gap-5 sm:grid-cols-2">
+
+                        <div>
+
+                          <p className="text-sm font-medium text-slate-300">
+                            Columns with missing values
+                          </p>
+
+                          <p className="mt-2 text-sm text-slate-400">
+                            {selectedProfile.quality_summary.columns_with_missing_values.join(", ") || "None"}
+                          </p>
+
+                        </div>
+
+
+                        <div>
+
+                          <p className="text-sm font-medium text-slate-300">
+                            High missingness (50% or more)
+                          </p>
+
+                          <p className="mt-2 text-sm text-slate-400">
+                            {selectedProfile.quality_summary.high_missing_columns.join(", ") || "None"}
+                          </p>
+
+                        </div>
+
+
+                        <div>
+
+                          <p className="text-sm font-medium text-slate-300">
+                            Empty columns
+                          </p>
+
+                          <p className="mt-2 text-sm text-slate-400">
+                            {selectedProfile.quality_summary.empty_columns.join(", ") || "None"}
+                          </p>
+
+                        </div>
+
+
+                        <div>
+
+                          <p className="text-sm font-medium text-slate-300">
+                            Constant columns
+                          </p>
+
+                          <p className="mt-2 text-sm text-slate-400">
+                            {selectedProfile.quality_summary.constant_columns.join(", ") || "None"}
+                          </p>
+
+                        </div>
+
+                      </div>
+
+                    </div>
+
+
+                    {/* COLUMN PROFILES */}
+
+                    <div>
+
+                      <div className="mb-4">
+
+                        <h4 className="font-semibold">
+                          Column Analysis
+                        </h4>
+
+                        <p className="mt-1 text-xs text-slate-500">
+                          Inferred types, missing values, cardinality and statistics.
+                        </p>
+
+                      </div>
+
+
+                      <div className="overflow-x-auto rounded-lg border border-white/10">
+
+                        <table className="w-full min-w-[1000px] text-left text-sm">
+
+                          <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
+
+                            <tr>
+                              <th className="px-5 py-4">Column</th>
+                              <th className="px-5 py-4">Inferred type</th>
+                              <th className="px-5 py-4">Missing</th>
+                              <th className="px-5 py-4">Unique</th>
+                              <th className="px-5 py-4">Numeric statistics / Top values</th>
+                            </tr>
+
+                          </thead>
+
+
+                          <tbody className="divide-y divide-white/5">
+
+                            {selectedProfile.columns.map((column) => (
+
+                              <tr
+                                key={column.name}
+                                className="align-top hover:bg-white/[0.02]"
+                              >
+
+                                <td className="px-5 py-4 font-medium text-slate-200">
+                                  {column.name}
+
+                                  {column.is_constant && (
+                                    <span className="ml-2 rounded bg-yellow-500/10 px-2 py-1 text-[10px] text-yellow-400">
+                                      CONSTANT
+                                    </span>
+                                  )}
+
+                                </td>
+
+
+                                <td className="px-5 py-4">
+
+                                  <span className="rounded-md border border-indigo-400/20 bg-indigo-500/10 px-2 py-1 text-xs text-indigo-300">
+                                    {column.inferred_type}
+                                  </span>
+
+                                </td>
+
+
+                                <td className="px-5 py-4">
+
+                                  <p className="tabular-nums text-slate-300">
+                                    {column.missing_count.toLocaleString()}
+                                  </p>
+
+                                  <p className="mt-1 text-xs text-slate-500">
+                                    {column.missing_percentage.toFixed(1)}%
+                                  </p>
+
+                                  <div className="mt-2 h-1.5 w-24 overflow-hidden rounded-full bg-white/10">
+
+                                    <div
+                                      className="h-full rounded-full bg-amber-400"
+                                      style={{
+                                        width: `${Math.min(100, column.missing_percentage)}%`,
+                                      }}
+                                    />
+
+                                  </div>
+
+                                </td>
+
+
+                                <td className="px-5 py-4 tabular-nums text-slate-300">
+
+                                  {column.unique_count_is_exact
+                                    ? column.unique_count.toLocaleString()
+                                    : `≥ ${column.unique_count.toLocaleString()}`}
+
+                                </td>
+
+
+                                <td className="max-w-md px-5 py-4">
+
+                                  {column.numeric_stats ? (
+
+                                    <div className="space-y-1 text-xs leading-5 text-slate-400">
+
+                                      <p>
+                                        Min: {column.numeric_stats.minimum.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                        {" · "}
+                                        Max: {column.numeric_stats.maximum.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                      </p>
+
+                                      <p>
+                                        Mean: {column.numeric_stats.mean.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                        {" · "}
+                                        Median: {column.numeric_stats.median.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                      </p>
+
+                                      <p>
+                                        Std: {column.numeric_stats.standard_deviation.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                      </p>
+
+                                      {column.numeric_stats.median_is_approximate && (
+                                        <p className="text-amber-400">
+                                          Median estimated from a bounded sample.
+                                        </p>
+                                      )}
+
+                                    </div>
+
+                                  ) : column.top_values.length > 0 ? (
+
+                                    <div className="space-y-1 text-xs text-slate-400">
+
+                                      {column.top_values.map((item) => (
+                                        <p key={item.value}>
+                                          {item.value}: {item.count.toLocaleString()}
+                                        </p>
+                                      ))}
+
+                                    </div>
+
+                                  ) : (
+
+                                    <span className="text-xs text-slate-600">
+                                      No additional statistics
+                                    </span>
+
+                                  )}
+
+                                </td>
+
+                              </tr>
+
+                            ))}
+
+                          </tbody>
+
+                        </table>
+
+                      </div>
+
+                    </div>
+
+
+                    {/* PROFILE FOOTNOTE */}
+
+                    <p className="text-xs leading-5 text-slate-600">
+                      Numeric median may be estimated for large columns.
+                      Unique counts show a lower bound when the tracking limit is reached.
+                      Profiling does not modify the original dataset.
+                    </p>
+
+                  </div>
 
                 )}
 

@@ -18,6 +18,9 @@ from fastapi import (
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.schemas.profile import DatasetProfile
+from app.services.profile_service import profile_csv
+
 from app.auth.dependencies import require_runtime_auth
 from app.core.config import settings
 from app.db.session import get_db
@@ -304,6 +307,56 @@ def preview_dataset(
         returned_rows=len(rows),
         has_more=dataset.row_count > len(rows),
     )
+
+
+# =====================================================
+# DATASET PROFILE
+# =====================================================
+
+@router.get(
+    "/{dataset_id}/profile",
+    response_model=DatasetProfile,
+)
+def get_dataset_profile(
+    dataset_id: str,
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+
+    dataset = get_dataset_or_404(dataset_id, db)
+    path = get_existing_dataset_file(dataset)
+
+    try:
+        profile = profile_csv(
+            path=path,
+            dataset_id=dataset.id,
+            filename=dataset.filename,
+        )
+
+    except (OSError, ValueError) as exc:
+
+        logger.exception(
+            "Dataset profiling failed: %s",
+            dataset_id,
+        )
+
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not profile dataset: {exc}",
+        ) from exc
+
+    # Detect files changed outside ModelOps since upload.
+    if profile["row_count"] != dataset.row_count:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Dataset row count has changed since upload. "
+                "Re-upload the dataset before profiling."
+            ),
+        )
+
+    return DatasetProfile.model_validate(profile)
+
 
 
 # =====================================================
