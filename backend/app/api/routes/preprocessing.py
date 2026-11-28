@@ -23,6 +23,13 @@ from app.schemas.preprocessing import (
 from app.services.preprocessing_service import execute_preprocessing
 from app.services.storage import resolve_storage_key
 
+from app.schemas.preprocessing import PipelineTransformResponse
+
+from app.services.transform_service import (
+    DatasetIntegrityError,
+    transform_dataset_with_run,
+)
+from app.services.preprocessing_artifacts import PipelineArtifactError
 
 logger = logging.getLogger("modelops.preprocessing")
 
@@ -118,3 +125,87 @@ def list_preprocessing_runs(
         items=[PreprocessingRunResponse.model_validate(item) for item in items],
         total=total,
     )
+
+@router.post(
+    "/runs/{run_id}/transform/{dataset_id}",
+    response_model=PipelineTransformResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def apply_saved_pipeline(
+    run_id: str,
+    dataset_id: str,
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+
+    run = db.get(PreprocessingRun, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Preprocessing run not found.",
+        )
+
+    dataset = db.get(Dataset, dataset_id)
+
+    if dataset is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Input dataset not found.",
+        )
+
+    try:
+
+        source_path = resolve_storage_key(
+            dataset.storage_key
+        )
+
+        transformed_dataset, rows_transformed = (
+            transform_dataset_with_run(
+                db=db,
+                run=run,
+                source_dataset=dataset,
+                source_path=source_path,
+            )
+        )
+
+        from app.schemas.dataset import DatasetResponse
+
+        return PipelineTransformResponse(
+            run_id=run.id,
+            source_dataset_id=dataset.id,
+            transformed_dataset=DatasetResponse.model_validate(
+                transformed_dataset
+            ),
+            rows_transformed=rows_transformed,
+        )
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=410,
+            detail=str(exc),
+        ) from exc
+
+    except (PipelineArtifactError, DatasetIntegrityError) as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+
+        logger.exception(
+            "Applying preprocessing run %s failed.",
+            run_id,
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not apply the saved preprocessing pipeline.",
+        ) from exc

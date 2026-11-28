@@ -3,6 +3,7 @@ import {
     authenticatedRuntimeFetch,
 } from "./runtime/client";
 
+import type { Dataset } from "./datasets";
 
 export type PreprocessingTask =
     | "classification"
@@ -69,6 +70,16 @@ export interface PreprocessingRunList {
 }
 
 
+export interface PipelineTransformResponse {
+    run_id: string;
+    source_dataset_id: string;
+    transformed_dataset: Dataset;
+    rows_transformed: number;
+}
+
+
+
+
 export async function runPreprocessing(
     datasetId: string,
     config: PreprocessingRequest,
@@ -106,6 +117,26 @@ export async function listPreprocessingRuns(
         `/api/v1/preprocessing/runs?${query}`,
         {
             method: "GET",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}
+
+
+
+export async function applySavedPipeline(
+    runId: string,
+    datasetId: string,
+): Promise<PipelineTransformResponse> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/preprocessing/runs/${encodeURIComponent(runId)}/transform/${encodeURIComponent(datasetId)}`,
+        {
+            method: "POST",
             headers: {
                 Accept: "application/json",
             },

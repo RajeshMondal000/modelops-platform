@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
 from pydantic import ConfigDict
 
+from app.schemas.dataset import DatasetResponse
+
 class PreprocessingRequest(BaseModel):
 
     target_column: str = Field(
@@ -138,3 +140,13 @@ class PreprocessingRunListResponse(BaseModel):
 
     items: list[PreprocessingRunResponse]
     total: int
+
+
+class PipelineTransformResponse(BaseModel):
+
+    run_id: str
+    source_dataset_id: str
+
+    transformed_dataset: DatasetResponse
+
+    rows_transformed: int

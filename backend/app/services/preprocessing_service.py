@@ -32,6 +32,9 @@ from app.models.dataset import Dataset
 from app.models.preprocessing_run import PreprocessingRun
 from app.schemas.preprocessing import PreprocessingRequest
 from app.services.storage import ensure_dataset_directory
+from app.services.preprocessing_artifacts import (
+    save_preprocessor_artifact,
+)
 
 
 logger = logging.getLogger("modelops.preprocessing")
@@ -156,6 +159,11 @@ def execute_preprocessing(
 
     train_final_path = root / train_storage_key
     test_final_path = root / test_storage_key
+
+    artifact_storage_key = f"{run_id}.joblib"
+
+    artifact_temp_path = root / f"{run_id}.joblib.part"
+    artifact_final_path = root / artifact_storage_key
 
     try:
 
@@ -522,10 +530,25 @@ def execute_preprocessing(
             X_test
         )
 
+
         feature_columns = [
             str(name)
             for name in preprocessor.get_feature_names_out()
         ]
+
+
+        # Persist the fitted pipeline and its exact feature schema.
+        artifact_metadata = save_preprocessor_artifact(
+            path=artifact_temp_path,
+            preprocessor=preprocessor,
+            input_feature_columns=[
+                str(column) for column in features.columns
+            ],
+            numeric_columns=numeric_columns,
+            categorical_columns=categorical_columns,
+            feature_columns=feature_columns,
+        )
+
 
         # ---------------------------------------------
         # 13. Save train/test CSV outputs
@@ -553,6 +576,7 @@ def execute_preprocessing(
         # Atomic file moves after successful transformations.
         os.replace(train_temp_path, train_final_path)
         os.replace(test_temp_path, test_final_path)
+        os.replace(artifact_temp_path, artifact_final_path, )
 
         # ---------------------------------------------
         # 14. Create output dataset records
@@ -593,13 +617,28 @@ def execute_preprocessing(
 
         effective_config = request.model_dump()
 
+        
         effective_config.update({
             "resolved_numeric_columns": numeric_columns,
             "resolved_categorical_columns": categorical_columns,
             "dropped_empty_columns": dropped_empty_columns,
+            "input_feature_columns": [
+                str(column) for column in features.columns
+            ],
             "fit_scope": "training_partition_only",
             "encoder": "OneHotEncoder",
+
+            "preprocessor_artifact": {
+                "storage_key": artifact_storage_key,
+                "sha256": artifact_metadata["sha256"],
+                "format": artifact_metadata["format"],
+                "artifact_version": artifact_metadata["artifact_version"],
+                "versions": artifact_metadata["versions"],
+            },
+
+            "applied_to_datasets": [],
         })
+
 
         run = PreprocessingRun(
             id=run_id,
@@ -641,5 +680,8 @@ def execute_preprocessing(
 
         train_final_path.unlink(missing_ok=True)
         test_final_path.unlink(missing_ok=True)
+
+        artifact_temp_path.unlink(missing_ok=True)
+        artifact_final_path.unlink(missing_ok=True)
 
         raise

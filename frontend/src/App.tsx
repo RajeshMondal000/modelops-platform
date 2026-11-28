@@ -3,6 +3,8 @@ import { useRef, useState } from "react";
 
 import PreprocessingPanel from "./components/PreprocessingPanel";
 
+import ApplyPipelinePanel from "./components/ApplyPipelinePanel";
+
 import {
   pairWithLocalRuntime,
   restoreRuntimeSession,
@@ -94,6 +96,9 @@ function App() {
     useState<DatasetProfile | null>(null);
 
   const [preprocessingDataset, setPreprocessingDataset] =
+    useState<Dataset | null>(null);
+
+  const [applyingDataset, setApplyingDataset] =
     useState<Dataset | null>(null);
 
   const [profileLoading, setProfileLoading] = useState(false);
@@ -225,6 +230,7 @@ function App() {
       setHasSavedSession(false);
       setSelectedProfile(null);
       setPreprocessingDataset(null);
+      setApplyingDataset(null);
 
     }
   }
@@ -359,6 +365,14 @@ function App() {
 
       if (selectedProfile?.dataset_id === dataset.id) {
         setSelectedProfile(null);
+      }
+
+      if (applyingDataset?.id === dataset.id) {
+        setApplyingDataset(null);
+      }
+
+      if (preprocessingDataset?.id === dataset.id) {
+        setPreprocessingDataset(null);
       }
 
       await refreshDatasets();
@@ -835,6 +849,18 @@ function App() {
                                 className="rounded-md border border-purple-400/20 px-3 py-2 text-xs font-medium text-purple-300 transition hover:bg-purple-500/10"
                               >
                                 Prepare
+                              </button>
+
+                              <button
+                                onClick={() => {
+                                  setSelectedPreview(null);
+                                  setSelectedProfile(null);
+                                  setPreprocessingDataset(null);
+                                  setApplyingDataset(dataset);
+                                }}
+                                className="rounded-md border border-purple-400/20 px-3 py-2 text-xs font-medium text-purple-300 transition hover:bg-purple-500/10"
+                              >
+                                Apply
                               </button>
 
                               <button
@@ -1341,6 +1367,19 @@ function App() {
                 key={preprocessingDataset.id}
                 dataset={preprocessingDataset}
                 onClose={() => setPreprocessingDataset(null)}
+                onCompleted={refreshDatasets}
+              />
+
+            )}
+
+            {/* APPLY SAVED PIPELINE */}
+
+            {applyingDataset && (
+
+              <ApplyPipelinePanel
+                key={applyingDataset.id}
+                dataset={applyingDataset}
+                onClose={() => setApplyingDataset(null)}
                 onCompleted={refreshDatasets}
               />
 
