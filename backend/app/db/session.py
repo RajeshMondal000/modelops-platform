@@ -29,8 +29,8 @@ SessionLocal = sessionmaker(
 
 
 def initialize_database() -> None:
-    # Import models so SQLAlchemy registers their tables.
     from app.models.dataset import Dataset  # noqa: F401
+    from app.models.preprocessing_run import PreprocessingRun  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
 
