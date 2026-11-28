@@ -222,3 +222,7 @@ uploads/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+*.db
+*.sqlite
+*.sqlite3

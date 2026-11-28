@@ -252,3 +252,42 @@ export async function disconnectRuntime(): Promise<void> {
         clearAccessToken();
     }
 }
+
+
+
+/**
+ * Make an authenticated request to the local runtime.
+ * The caller receives a checked Response object.
+ */
+export async function authenticatedRuntimeFetch(
+    path: string,
+    options: RequestInit = {},
+): Promise<Response> {
+
+    const token = getAccessToken();
+
+    if (!token) {
+        throw new Error(
+            "Runtime authentication required. Please connect again."
+        );
+    }
+
+    const headers = new Headers(options.headers);
+
+    headers.set(
+        "Authorization",
+        `Bearer ${token}`,
+    );
+
+    const response = await localRequest(
+        path,
+        {
+            ...options,
+            headers,
+        },
+    );
+
+    await checkResponse(response);
+
+    return response;
+}

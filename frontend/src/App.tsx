@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   pairWithLocalRuntime,
@@ -11,8 +11,49 @@ import {
   type RuntimeInfo,
 } from "./services/runtime/client";
 
+import {
+  listDatasets,
+  uploadDataset,
+  previewDataset,
+  deleteDataset,
+  type Dataset,
+  type DatasetPreview,
+} from "./services/datasets";
+
+
+function formatBytes(bytes: number): string {
+
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+
+function formatDate(value: string): string {
+
+  return new Date(value).toLocaleString();
+}
+
+
+function getErrorMessage(error: unknown): string {
+
+  return error instanceof Error
+    ? error.message
+    : "An unexpected error occurred.";
+}
+
 
 function App() {
+
+  // -----------------------------------
+  // RUNTIME AUTHENTICATION
+  // -----------------------------------
 
   const [pairingCode, setPairingCode] = useState("");
 
@@ -22,17 +63,88 @@ function App() {
   const [runtime, setRuntime] =
     useState<RuntimeInfo | null>(null);
 
-  const [error, setError] = useState<string | null>(null);
-
   const [hasSavedSession, setHasSavedSession] =
     useState(hasSavedRuntimeSession);
 
+  // -----------------------------------
+  // DATASETS
+  // -----------------------------------
+
+  const [datasets, setDatasets] = useState<Dataset[]>([]);
+
+  const [datasetTotal, setDatasetTotal] = useState(0);
+
+  const [selectedFile, setSelectedFile] =
+    useState<File | null>(null);
+
+  const [uploading, setUploading] = useState(false);
+
+  const [loadingDatasets, setLoadingDatasets] =
+    useState(false);
+
+  const [selectedPreview, setSelectedPreview] =
+    useState<DatasetPreview | null>(null);
+
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // -----------------------------------
+  // FEEDBACK
+  // -----------------------------------
+
+  const [error, setError] = useState<string | null>(null);
+
+  const [notice, setNotice] = useState<string | null>(null);
+
+
+  // ===================================
+  // DATASET OPERATIONS
+  // ===================================
+
+  async function refreshDatasets() {
+
+    setLoadingDatasets(true);
+
+    try {
+
+      const result = await listDatasets();
+
+      setDatasets(result.items);
+      setDatasetTotal(result.total);
+
+    } finally {
+
+      setLoadingDatasets(false);
+
+    }
+  }
+
+
+  async function establishConnection() {
+
+    const info = await getRuntimeInfo();
+
+    setRuntime(info);
+    setStatus("connected");
+    setHasSavedSession(true);
+
+    const result = await listDatasets();
+
+    setDatasets(result.items);
+    setDatasetTotal(result.total);
+  }
+
+
+  // ===================================
+  // PAIR RUNTIME
+  // ===================================
 
   async function handlePair() {
 
     setStatus("connecting");
     setError(null);
-    setRuntime(null);
+    setNotice(null);
 
     try {
 
@@ -40,97 +152,195 @@ function App() {
 
       setPairingCode("");
 
-      const info = await getRuntimeInfo();
-
-      setRuntime(info);
-      setStatus("connected");
-      setHasSavedSession(true);
+      await establishConnection();
 
     } catch (err) {
 
       setStatus("error");
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to pair with the local runtime."
-      );
+      setHasSavedSession(hasSavedRuntimeSession());
+      setError(getErrorMessage(err));
 
     }
   }
 
+
+  // ===================================
+  // RESTORE SESSION
+  // ===================================
 
   async function handleRestore() {
 
     setStatus("connecting");
     setError(null);
+    setNotice(null);
 
     try {
 
       await restoreRuntimeSession();
 
-      const info = await getRuntimeInfo();
-
-      setRuntime(info);
-      setStatus("connected");
+      await establishConnection();
 
     } catch (err) {
 
       setStatus("error");
-
-      setHasSavedSession(false);
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to restore the runtime session."
-      );
+      setHasSavedSession(hasSavedRuntimeSession());
+      setError(getErrorMessage(err));
 
     }
   }
 
+
+  // ===================================
+  // DISCONNECT
+  // ===================================
 
   async function handleDisconnect() {
 
     try {
-      await disconnectRuntime();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to disconnect."
-      );
-    }
 
-    setRuntime(null);
-    setStatus("disconnected");
-    setHasSavedSession(false);
+      await disconnectRuntime();
+
+    } catch (err) {
+
+      setError(getErrorMessage(err));
+
+    } finally {
+
+      setStatus("disconnected");
+      setRuntime(null);
+      setDatasets([]);
+      setDatasetTotal(0);
+      setSelectedPreview(null);
+      setHasSavedSession(false);
+
+    }
   }
 
 
+  // ===================================
+  // UPLOAD DATASET
+  // ===================================
+
+  async function handleUpload() {
+
+    if (!selectedFile) {
+      setError("Select a CSV file first.");
+      return;
+    }
+
+    setUploading(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+
+      const uploaded = await uploadDataset(selectedFile);
+
+      setNotice(
+        `${uploaded.filename} uploaded successfully.`
+      );
+
+      setSelectedFile(null);
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+
+      await refreshDatasets();
+
+    } catch (err) {
+
+      setError(getErrorMessage(err));
+
+    } finally {
+
+      setUploading(false);
+
+    }
+  }
+
+
+  // ===================================
+  // PREVIEW DATASET
+  // ===================================
+
+  async function handlePreview(datasetId: string) {
+
+    setPreviewLoading(true);
+    setError(null);
+    setSelectedPreview(null);
+
+    try {
+
+      const result = await previewDataset(datasetId, 20);
+
+      setSelectedPreview(result);
+
+    } catch (err) {
+
+      setError(getErrorMessage(err));
+
+    } finally {
+
+      setPreviewLoading(false);
+
+    }
+  }
+
+
+  // ===================================
+  // DELETE DATASET
+  // ===================================
+
+  async function handleDelete(dataset: Dataset) {
+
+    const confirmed = window.confirm(
+      `Delete "${dataset.filename}" permanently from this local runtime?`
+    );
+
+    if (!confirmed) return;
+
+    setError(null);
+    setNotice(null);
+
+    try {
+
+      await deleteDataset(dataset.id);
+
+      setNotice(
+        `${dataset.filename} was deleted.`
+      );
+
+      if (selectedPreview?.dataset_id === dataset.id) {
+        setSelectedPreview(null);
+      }
+
+      await refreshDatasets();
+
+    } catch (err) {
+
+      setError(getErrorMessage(err));
+
+    }
+  }
+
+
+  // ===================================
+  // UI
+  // ===================================
+
   const statusStyles: Record<RuntimeConnectionStatus, string> = {
-
     disconnected: "text-slate-400",
-
     connecting: "text-yellow-400",
-
     connected: "text-emerald-400",
-
     error: "text-red-400",
-
   };
 
-
   const statusLabels: Record<RuntimeConnectionStatus, string> = {
-
     disconnected: "Not connected",
-
     connecting: "Connecting...",
-
     connected: "Connected",
-
     error: "Connection failed",
-
   };
 
 
@@ -138,177 +348,593 @@ function App() {
 
     <main className="min-h-screen bg-[#080b12] text-slate-100">
 
-      <div className="mx-auto max-w-6xl px-6 py-10">
+      <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
 
-        {/* Header */}
+        {/* HEADER */}
 
-        <header className="flex items-center justify-between border-b border-white/10 pb-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
 
           <div>
 
             <h1 className="text-2xl font-bold tracking-tight">
-
               Model<span className="text-indigo-400">Ops</span>
-
             </h1>
 
             <p className="mt-1 text-sm text-slate-500">
-
               Machine Learning Lifecycle Platform
-
             </p>
 
           </div>
 
-          <span className="rounded-full border border-white/10 px-4 py-2 text-xs text-slate-400">
 
-            OPEN SOURCE
+          <div className="flex items-center gap-4">
 
-          </span>
+            <span className={`text-sm font-medium ${statusStyles[status]}`}>
+              ● {statusLabels[status]}
+            </span>
+
+            {status === "connected" && (
+
+              <button
+                onClick={handleDisconnect}
+                className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 transition hover:bg-white/5"
+              >
+                Disconnect
+              </button>
+
+            )}
+
+          </div>
 
         </header>
 
 
-        {/* Welcome */}
+        {/* INTRODUCTION */}
 
-        <section className="mt-20">
+        <section className="py-12">
 
           <p className="text-sm font-medium uppercase tracking-[0.2em] text-indigo-400">
-
             Local ML Workspace
-
           </p>
 
-          <h2 className="mt-4 text-4xl font-bold tracking-tight">
-
-            Your machine learning workspace.
-
+          <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+            Manage your machine learning datasets.
           </h2>
 
           <p className="mt-4 max-w-2xl leading-7 text-slate-400">
-
-            Manage datasets, experiments, registered models,
-            deployments and production monitoring through
-            one unified interface.
-
+            Upload datasets, inspect metadata, preview records
+            and manage your local data workspace.
           </p>
 
         </section>
 
 
-        {/* Runtime */}
+        {/* NOTIFICATIONS */}
 
-        <section className="mt-12 max-w-2xl">
+        {error && (
 
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-7">
+          <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
 
-            <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-red-400">
+              Something went wrong
+            </p>
+
+            <p className="mt-1 text-sm text-slate-400">
+              {error}
+            </p>
+
+          </div>
+
+        )}
+
+
+        {notice && (
+
+          <div className="mb-6 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
+
+            <p className="text-sm text-emerald-400">
+              {notice}
+            </p>
+
+          </div>
+
+        )}
+
+
+        {/* RUNTIME CONNECTION */}
+
+        {status !== "connected" && (
+
+          <section className="max-w-xl rounded-xl border border-white/10 bg-white/[0.03] p-6">
+
+            <h3 className="text-lg font-semibold">
+              Connect Local Runtime
+            </h3>
+
+            <p className="mt-2 text-sm leading-6 text-slate-400">
+              Start your ModelOps Docker runtime and
+              retrieve the pairing code from its logs.
+            </p>
+
+            <div className="mt-6">
+
+              <label
+                htmlFor="pairing-code"
+                className="text-sm font-medium text-slate-300"
+              >
+                Runtime pairing code
+              </label>
+
+              <input
+                id="pairing-code"
+                type="text"
+                value={pairingCode}
+                onChange={(event) =>
+                  setPairingCode(
+                    event.target.value.toUpperCase()
+                  )
+                }
+                placeholder="XXXXX-XXXXX"
+                maxLength={11}
+                autoComplete="off"
+                spellCheck={false}
+                className="mt-3 w-full rounded-lg border border-white/10 bg-[#080b12] px-4 py-3 font-mono tracking-widest text-white outline-none focus:border-indigo-400"
+              />
+
+            </div>
+
+
+            <button
+              onClick={handlePair}
+              disabled={
+                status === "connecting" ||
+                pairingCode.replace(/-/g, "").length !== 10
+              }
+              className="mt-5 w-full rounded-lg bg-indigo-500 px-5 py-3 font-semibold transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {status === "connecting"
+                ? "Connecting..."
+                : "Pair Local Runtime"}
+            </button>
+
+
+            {hasSavedSession && (
+
+              <button
+                onClick={handleRestore}
+                disabled={status === "connecting"}
+                className="mt-3 w-full rounded-lg border border-white/10 px-5 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+              >
+                Restore Saved Session
+              </button>
+
+            )}
+
+            <p className="mt-5 text-xs leading-6 text-slate-500">
+              Your browser may ask permission to access
+              local network services. Allow the connection.
+            </p>
+
+          </section>
+
+        )}
+
+
+        {/* DATASET WORKSPACE */}
+
+        {status === "connected" && runtime && (
+
+          <section className="space-y-8">
+
+            {/* RUNTIME SUMMARY */}
+
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5">
 
               <div>
 
-                <h3 className="text-lg font-semibold">
+                <p className="text-sm font-semibold text-emerald-400">
+                  Runtime authenticated
+                </p>
 
-                  Local Runtime
-
-                </h3>
-
-                <p className="mt-1 text-sm text-slate-500">
-
-                  Connect your local ModelOps installation.
-
+                <p className="mt-1 text-xs text-slate-400">
+                  {runtime.service} · v{runtime.version} · {runtime.environment}
                 </p>
 
               </div>
 
-              <span className={`flex items-center gap-2 text-sm font-medium ${statusStyles[status]}`}>
-
-                <span className={`h-2.5 w-2.5 rounded-full ${status === "connected"
-                    ? "bg-emerald-400"
-                    : status === "connecting"
-                      ? "animate-pulse bg-yellow-400"
-                      : status === "error"
-                        ? "bg-red-400"
-                        : "bg-slate-500"
-                  }`} />
-
-                {statusLabels[status]}
-
-              </span>
-
-            </div>
-
-
-            {/* Endpoint */}
-
-            <div className="mt-8 rounded-lg border border-white/10 bg-[#080b12] p-4">
-
-              <p className="text-xs uppercase tracking-wider text-slate-500">
-
-                Runtime endpoint
-
-              </p>
-
-              <p className="mt-2 font-mono text-sm text-slate-300">
-
-                http://127.0.0.1:8000
-
+              <p className="font-mono text-xs text-slate-500">
+                {runtime.runtime_id}
               </p>
 
             </div>
 
 
-            {/* Pairing */}
+            {/* SUMMARY CARDS */}
 
-            {status !== "connected" && (
+            <div className="grid gap-4 sm:grid-cols-3">
 
-              <div className="mt-7">
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
 
-                <label
-                  htmlFor="pairing-code"
-                  className="text-sm font-medium text-slate-300"
-                >
-                  Runtime pairing code
-                </label>
+                <p className="text-sm text-slate-500">
+                  Total datasets
+                </p>
+
+                <p className="mt-2 text-3xl font-bold">
+                  {datasetTotal}
+                </p>
+
+              </div>
+
+
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+
+                <p className="text-sm text-slate-500">
+                  Stored files
+                </p>
+
+                <p className="mt-2 text-3xl font-bold">
+                  {datasets.length}
+                </p>
+
+              </div>
+
+
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+
+                <p className="text-sm text-slate-500">
+                  Supported format
+                </p>
+
+                <p className="mt-2 text-3xl font-bold">
+                  CSV
+                </p>
+
+              </div>
+
+            </div>
+
+
+            {/* UPLOAD SECTION */}
+
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-6">
+
+              <div>
+
+                <h3 className="text-lg font-semibold">
+                  Upload Dataset
+                </h3>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  Upload a UTF-8 comma-separated CSV file.
+                  Maximum size: 100 MB by default.
+                </p>
+
+              </div>
+
+
+              <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center">
 
                 <input
-                  id="pairing-code"
-                  type="text"
-                  value={pairingCode}
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
                   onChange={(event) =>
-                    setPairingCode(event.target.value.toUpperCase())
+                    setSelectedFile(
+                      event.target.files?.[0] ?? null
+                    )
                   }
-                  placeholder="XXXXX-XXXXX"
-                  maxLength={11}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="mt-3 w-full rounded-lg border border-white/10 bg-[#080b12] px-4 py-3 font-mono tracking-widest text-white outline-none transition focus:border-indigo-400"
+                  className="block w-full text-sm text-slate-400 file:mr-4 file:rounded-lg file:border-0 file:bg-indigo-500/15 file:px-4 file:py-3 file:font-medium file:text-indigo-300 hover:file:bg-indigo-500/25"
                 />
 
+
                 <button
-                  onClick={handlePair}
-                  disabled={
-                    status === "connecting" ||
-                    pairingCode.replace(/-/g, "").length !== 10
-                  }
-                  className="mt-5 w-full rounded-lg bg-indigo-500 px-5 py-3 font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  onClick={handleUpload}
+                  disabled={!selectedFile || uploading}
+                  className="shrink-0 rounded-lg bg-indigo-500 px-6 py-3 text-sm font-semibold transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-
-                  {status === "connecting"
-                    ? "Connecting..."
-                    : "Pair Local Runtime"}
-
+                  {uploading ? "Uploading..." : "Upload CSV"}
                 </button>
 
+              </div>
 
-                {hasSavedSession && (
+
+              {selectedFile && (
+
+                <p className="mt-3 text-xs text-slate-500">
+                  Selected: {selectedFile.name} · {formatBytes(selectedFile.size)}
+                </p>
+
+              )}
+
+            </div>
+
+
+            {/* DATASET TABLE */}
+
+            <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+
+                <div>
+
+                  <h3 className="text-lg font-semibold">
+                    Your Datasets
+                  </h3>
+
+                  <p className="mt-1 text-sm text-slate-500">
+                    Uploaded datasets in this local workspace.
+                  </p>
+
+                </div>
+
+
+                <button
+                  onClick={refreshDatasets}
+                  disabled={loadingDatasets}
+                  className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                >
+                  {loadingDatasets ? "Refreshing..." : "Refresh"}
+                </button>
+
+              </div>
+
+
+              {loadingDatasets && datasets.length === 0 ? (
+
+                <div className="p-10 text-center text-sm text-slate-500">
+                  Loading datasets...
+                </div>
+
+              ) : datasets.length === 0 ? (
+
+                <div className="p-12 text-center">
+
+                  <p className="text-base font-medium text-slate-300">
+                    No datasets yet
+                  </p>
+
+                  <p className="mt-2 text-sm text-slate-500">
+                    Upload your first CSV dataset to get started.
+                  </p>
+
+                </div>
+
+              ) : (
+
+                <div className="overflow-x-auto">
+
+                  <table className="w-full min-w-[850px] text-left text-sm">
+
+                    <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
+
+                      <tr>
+                        <th className="px-6 py-4">Dataset</th>
+                        <th className="px-6 py-4">Rows</th>
+                        <th className="px-6 py-4">Columns</th>
+                        <th className="px-6 py-4">Size</th>
+                        <th className="px-6 py-4">Uploaded</th>
+                        <th className="px-6 py-4">Actions</th>
+                      </tr>
+
+                    </thead>
+
+
+                    <tbody className="divide-y divide-white/5">
+
+                      {datasets.map((dataset) => (
+
+                        <tr
+                          key={dataset.id}
+                          className="transition hover:bg-white/[0.025]"
+                        >
+
+                          <td className="px-6 py-4">
+
+                            <p className="font-medium text-slate-200">
+                              {dataset.filename}
+                            </p>
+
+                            <p className="mt-1 text-xs text-slate-600">
+                              {dataset.id}
+                            </p>
+
+                          </td>
+
+
+                          <td className="px-6 py-4 tabular-nums text-slate-300">
+                            {dataset.row_count.toLocaleString()}
+                          </td>
+
+
+                          <td className="px-6 py-4 tabular-nums text-slate-300">
+                            {dataset.columns.length}
+                          </td>
+
+
+                          <td className="px-6 py-4 text-slate-300">
+                            {formatBytes(dataset.size_bytes)}
+                          </td>
+
+
+                          <td className="px-6 py-4 text-xs text-slate-400">
+                            {formatDate(dataset.created_at)}
+                          </td>
+
+
+                          <td className="px-6 py-4">
+
+                            <div className="flex items-center gap-2">
+
+                              <button
+                                onClick={() => handlePreview(dataset.id)}
+                                className="rounded-md border border-indigo-400/20 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/10"
+                              >
+                                Preview
+                              </button>
+
+                              <button
+                                onClick={() => handleDelete(dataset)}
+                                className="rounded-md border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10"
+                              >
+                                Delete
+                              </button>
+
+                            </div>
+
+                          </td>
+
+                        </tr>
+
+                      ))}
+
+                    </tbody>
+
+                  </table>
+
+                </div>
+
+              )}
+
+            </div>
+
+
+            {/* CSV PREVIEW */}
+
+            {(previewLoading || selectedPreview) && (
+
+              <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+
+                  <div>
+
+                    <h3 className="text-lg font-semibold">
+                      Dataset Preview
+                    </h3>
+
+                    {selectedPreview && (
+
+                      <p className="mt-1 text-sm text-slate-500">
+                        {selectedPreview.filename}
+                      </p>
+
+                    )}
+
+                  </div>
+
 
                   <button
-                    onClick={handleRestore}
-                    disabled={status === "connecting"}
-                    className="mt-3 w-full rounded-lg border border-white/10 px-5 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                    onClick={() => setSelectedPreview(null)}
+                    className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-400 transition hover:bg-white/5"
                   >
-                    Restore Saved Session
+                    Close
                   </button>
+
+                </div>
+
+
+                {previewLoading ? (
+
+                  <div className="p-10 text-center text-sm text-slate-500">
+                    Loading preview...
+                  </div>
+
+                ) : selectedPreview && (
+
+                  <>
+
+                    <div className="flex flex-wrap gap-5 border-b border-white/10 px-6 py-4 text-sm">
+
+                      <p>
+                        <span className="text-slate-500">Total rows:</span>{" "}
+                        {selectedPreview.total_rows.toLocaleString()}
+                      </p>
+
+                      <p>
+                        <span className="text-slate-500">Preview rows:</span>{" "}
+                        {selectedPreview.returned_rows}
+                      </p>
+
+                      <p>
+                        <span className="text-slate-500">Columns:</span>{" "}
+                        {selectedPreview.columns.length}
+                      </p>
+
+                    </div>
+
+
+                    <div className="overflow-x-auto">
+
+                      <table className="w-full min-w-max text-left text-sm">
+
+                        <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
+
+                          <tr>
+
+                            <th className="px-5 py-3">#</th>
+
+                            {selectedPreview.columns.map((column, index) => (
+
+                              <th
+                                key={`${column}-${index}`}
+                                className="whitespace-nowrap px-5 py-3"
+                              >
+                                {column}
+                              </th>
+
+                            ))}
+
+                          </tr>
+
+                        </thead>
+
+
+                        <tbody className="divide-y divide-white/5">
+
+                          {selectedPreview.rows.map((row, rowIndex) => (
+
+                            <tr
+                              key={rowIndex}
+                              className="hover:bg-white/[0.025]"
+                            >
+
+                              <td className="px-5 py-3 text-xs text-slate-600">
+                                {rowIndex + 1}
+                              </td>
+
+                              {row.map((cell, columnIndex) => (
+
+                                <td
+                                  key={columnIndex}
+                                  className="max-w-xs truncate px-5 py-3 text-slate-300"
+                                  title={cell}
+                                >
+                                  {cell}
+                                </td>
+
+                              ))}
+
+                            </tr>
+
+                          ))}
+
+                        </tbody>
+
+                      </table>
+
+                    </div>
+
+
+                    {selectedPreview.has_more && (
+
+                      <p className="border-t border-white/10 px-6 py-4 text-xs text-slate-500">
+                        Showing the first {selectedPreview.returned_rows} rows.
+                        The complete dataset remains stored locally.
+                      </p>
+
+                    )}
+
+                  </>
 
                 )}
 
@@ -316,97 +942,14 @@ function App() {
 
             )}
 
+          </section>
 
-            {/* Connected */}
-
-            {status === "connected" && runtime && (
-
-              <div className="mt-6 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-5">
-
-                <p className="font-semibold text-emerald-400">
-
-                  Runtime authenticated successfully.
-
-                </p>
-
-                <div className="mt-4 space-y-2 text-sm text-slate-400">
-
-                  <p>
-                    Service: {runtime.service}
-                  </p>
-
-                  <p>
-                    Version: {runtime.version}
-                  </p>
-
-                  <p>
-                    Environment: {runtime.environment}
-                  </p>
-
-                  <p className="break-all">
-                    Runtime ID: {runtime.runtime_id}
-                  </p>
-
-                  <p>
-                    Status: {runtime.status}
-                  </p>
-
-                </div>
-
-                <button
-                  onClick={handleDisconnect}
-                  className="mt-6 w-full rounded-lg border border-red-500/20 px-4 py-3 text-sm font-medium text-red-400 transition hover:bg-red-500/10"
-                >
-                  Disconnect Runtime
-                </button>
-
-              </div>
-
-            )}
+        )}
 
 
-            {/* Errors */}
+        {/* FOOTER */}
 
-            {error && (
-
-              <div className="mt-5 rounded-lg border border-red-500/20 bg-red-500/5 p-4">
-
-                <p className="text-sm font-medium text-red-400">
-
-                  Connection error
-
-                </p>
-
-                <p className="mt-2 text-sm leading-6 text-slate-400">
-
-                  {error}
-
-                </p>
-
-              </div>
-
-            )}
-
-
-            {/* Help */}
-
-            <p className="mt-6 text-xs leading-6 text-slate-500">
-
-              Start your local Docker runtime, retrieve the
-              pairing code from its logs, and enter it here.
-              Your browser may also request permission to
-              connect to your local runtime.
-
-            </p>
-
-          </div>
-
-        </section>
-
-
-        {/* Footer */}
-
-        <footer className="mt-24 border-t border-white/10 pt-6 text-xs text-slate-600">
+        <footer className="mt-20 border-t border-white/10 pt-6 text-xs text-slate-600">
 
           ModelOps · Open-source MLOps Platform · v0.1.0
 

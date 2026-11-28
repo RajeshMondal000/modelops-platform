@@ -7,10 +7,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.datasets import router as datasets_router
 from app.api.routes.runtime import router as runtime_router
 
 from app.auth.dependencies import auth_manager
 from app.core.config import settings
+from app.db.session import initialize_database
+from app.services.storage import ensure_dataset_directory
 
 
 logger = logging.getLogger("modelops.runtime")
@@ -18,6 +21,10 @@ logger = logging.getLogger("modelops.runtime")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
+    # Initialize persistent dataset metadata and file storage.
+    initialize_database()
+    ensure_dataset_directory()
 
     # Generate a fresh pairing code every time the runtime starts.
     pairing_code = auth_manager.start()
@@ -29,14 +36,11 @@ async def lifespan(app: FastAPI):
         "Pairing code expires in %s seconds.",
         settings.pairing_code_ttl_seconds,
     )
-    logger.warning(
-        "Retrieve it using: docker compose logs api"
-    )
+    logger.warning("Retrieve it using: docker compose logs api")
     logger.warning("=" * 55)
 
     yield
 
-    # Clear active sessions when the runtime shuts down.
     auth_manager.stop()
 
     logger.info("ModelOps runtime stopped.")
@@ -50,17 +54,10 @@ app = FastAPI(
 )
 
 
-# --------------------------------------
-# CORS
-# --------------------------------------
-
 app.add_middleware(
     CORSMiddleware,
-
     allow_origins=settings.allowed_origins,
-
     allow_credentials=False,
-
     allow_methods=[
         "GET",
         "POST",
@@ -69,7 +66,6 @@ app.add_middleware(
         "DELETE",
         "OPTIONS",
     ],
-
     allow_headers=[
         "Accept",
         "Authorization",
@@ -77,19 +73,13 @@ app.add_middleware(
         "X-Request-ID",
         "X-ModelOps-Client-Version",
     ],
-
     expose_headers=[
         "Content-Disposition",
         "X-Request-ID",
     ],
-
     max_age=600,
 )
 
-
-# --------------------------------------
-# ROUTERS
-# --------------------------------------
 
 app.include_router(
     auth_router,
@@ -103,10 +93,12 @@ app.include_router(
     tags=["Runtime"],
 )
 
+app.include_router(
+    datasets_router,
+    prefix="/api/v1/datasets",
+    tags=["Datasets"],
+)
 
-# --------------------------------------
-# ROOT
-# --------------------------------------
 
 @app.get("/", include_in_schema=False)
 async def root():
@@ -117,10 +109,6 @@ async def root():
         "documentation": "/docs",
     }
 
-
-# --------------------------------------
-# HEALTH
-# --------------------------------------
 
 @app.get("/api/v1/health", tags=["System"])
 async def health_check():
