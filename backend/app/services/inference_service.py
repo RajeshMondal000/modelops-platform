@@ -21,6 +21,11 @@ from app.services.preprocessing_artifacts import (
     load_preprocessor_artifact,
 )
 
+from time import perf_counter
+
+from sqlalchemy.orm import Session
+
+from app.services.monitoring_service import persist_prediction_batch
 
 logger = logging.getLogger("modelops.inference")
 
@@ -217,7 +222,10 @@ def predict_records(
     records: list[dict],
     version: int | None = None,
     alias: str | None = None,
+    db: Session | None = None,
 ) -> dict:
+
+    started_at = perf_counter()
 
     # ---------------------------------------------
     # 1. Resolve a concrete model version
@@ -490,6 +498,32 @@ def predict_records(
             "The model could not generate predictions "
             "for the supplied records."
         ) from exc
+
+    # ---------------------------------------------
+    # 8. Persist local monitoring telemetry
+    # ---------------------------------------------
+
+    if db is not None:
+
+        latency_ms = (
+            perf_counter() - started_at
+        ) * 1000
+
+        persist_prediction_batch(
+            db=db,
+            model_name=model_name,
+            model_version=version_number,
+            alias=selected_alias,
+            task_type=task_type,
+            target_column=target_column,
+            transformed_features=transformed_features,
+            prediction_results=prediction_results,
+            latency_ms=latency_ms,
+        )
+
+    # ---------------------------------------------
+    # 9. Return the original API response
+    # ---------------------------------------------
 
     return {
         "model_name": model_name,

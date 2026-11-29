@@ -27,8 +27,15 @@ class Settings(BaseSettings):
         "data/uploads/datasets"
     )
 
-        # Experiment tracking
+    # Experiment tracking
     mlflow_tracking_uri: str = "http://localhost:5000"
+
+    # Model monitoring
+    monitoring_retention_days: int = Field(
+        default=30,
+        ge=1,
+        le=3650,
+    )
 
     # Background job queue
     celery_broker_url: str = (

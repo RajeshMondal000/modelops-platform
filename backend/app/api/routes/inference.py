@@ -18,6 +18,9 @@ from app.services.inference_service import (
     predict_records,
 )
 
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
 
 router = APIRouter()
 
@@ -26,9 +29,11 @@ router = APIRouter()
     "/models/{model_name}/predict",
     response_model=PredictionResponse,
 )
+
 def predict(
     model_name: str,
     payload: PredictionRequest,
+    db: Session = Depends(get_db),
     _token: str = Depends(require_runtime_auth),
 ):
 
@@ -39,6 +44,7 @@ def predict(
             records=payload.records,
             version=payload.version,
             alias=payload.alias,
+            db=db,
         )
 
     except InferenceNotFoundError as exc:
