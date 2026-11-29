@@ -247,6 +247,49 @@ services:
       retries: 5
       start_period: 20s
 
+  # ======================================
+  # MODEL TRAINING WORKER
+  # ======================================
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    container_name: modelops-worker
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      rabbitmq:
+        condition: service_healthy
+
+      mlflow:
+        condition: service_healthy
+
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+      DATASET_STORAGE_PATH: /app/data/uploads/datasets
+
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+
+      CELERY_BROKER_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/${RABBITMQ_DEFAULT_VHOST}
+
+    volumes:
+      - uploads_data:/app/data/uploads
+
+    command:
+      - celery
+      - -A
+      - app.tasks.celery_app:celery_app
+      - worker
+      - --loglevel=INFO
+      - --concurrency=1
+      - --pool=solo
+      - --prefetch-multiplier=1
 volumes:
   postgres_data_v18:
   rabbitmq_data:

@@ -27,6 +27,14 @@ class Settings(BaseSettings):
         "data/uploads/datasets"
     )
 
+        # Experiment tracking
+    mlflow_tracking_uri: str = "http://localhost:5000"
+
+    # Background job queue
+    celery_broker_url: str = (
+        "amqp://guest:guest@localhost:5672//"
+    )
+
     max_dataset_size_mb: int = Field(
         default=100,
         gt=0,

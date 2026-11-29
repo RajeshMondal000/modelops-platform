@@ -14,6 +14,7 @@ from app.auth.dependencies import auth_manager
 from app.core.config import settings
 from app.db.session import initialize_database
 from app.services.storage import ensure_dataset_directory
+from app.api.routes.training import router as training_router
 
 from app.api.routes.preprocessing import router as preprocessing_router
 
@@ -105,6 +106,12 @@ app.include_router(
     preprocessing_router,
     prefix="/api/v1/preprocessing",
     tags=["Preprocessing"],
+)
+
+app.include_router(
+    training_router,
+    prefix="/api/v1/training",
+    tags=["Model Training"],
 )
 
 

@@ -31,6 +31,7 @@ SessionLocal = sessionmaker(
 def initialize_database() -> None:
     from app.models.dataset import Dataset  # noqa: F401
     from app.models.preprocessing_run import PreprocessingRun  # noqa: F401
+    from app.models.training_run import TrainingRun  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
 
