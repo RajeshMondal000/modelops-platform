@@ -15,6 +15,8 @@ from app.core.config import settings
 from app.db.session import initialize_database
 from app.services.storage import ensure_dataset_directory
 from app.api.routes.training import router as training_router
+from app.api.routes.inference import router as inference_router
+from app.api.routes.registry import router as registry_router
 
 from app.api.routes.preprocessing import router as preprocessing_router
 
@@ -114,6 +116,17 @@ app.include_router(
     tags=["Model Training"],
 )
 
+app.include_router(
+    registry_router,
+    prefix="/api/v1/registry",
+    tags=["Model Registry"],
+)
+
+app.include_router(
+    inference_router,
+    prefix="/api/v1/inference",
+    tags=["Model Inference"],
+)
 
 @app.get("/", include_in_schema=False)
 async def root():

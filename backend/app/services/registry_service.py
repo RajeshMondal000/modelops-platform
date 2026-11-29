@@ -1,0 +1,478 @@
+import logging
+import re
+
+import mlflow
+
+from mlflow import MlflowClient
+from mlflow.exceptions import MlflowException
+
+from app.core.config import settings
+
+from app.models.preprocessing_run import PreprocessingRun
+from app.models.training_run import TrainingRun
+
+from app.services.preprocessing_artifacts import sha256_file
+from app.services.storage import resolve_storage_key
+
+
+logger = logging.getLogger("modelops.registry")
+
+
+MODEL_NAME_PATTERN = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+)
+
+ALIAS_PATTERN = re.compile(
+    r"^(?!v[0-9]+$)[A-Za-z][A-Za-z0-9_-]{0,63}$"
+)
+
+
+class RegistryError(RuntimeError):
+    pass
+
+
+class RegistryNotFoundError(RegistryError):
+    pass
+
+
+class RegistryConflictError(RegistryError):
+    pass
+
+
+class RegistryServiceUnavailable(RegistryError):
+    pass
+
+
+def get_mlflow_client() -> MlflowClient:
+
+    mlflow.set_tracking_uri(
+        settings.mlflow_tracking_uri
+    )
+
+    # The tracking and registry stores use the same MLflow server.
+    mlflow.set_registry_uri(
+        settings.mlflow_tracking_uri
+    )
+
+    return MlflowClient()
+
+
+def validate_model_name(name: str) -> None:
+
+    if not MODEL_NAME_PATTERN.fullmatch(name):
+        raise ValueError(
+            "Invalid model name. Use letters, numbers, "
+            "underscores, periods, and hyphens."
+        )
+
+
+def serialize_model_version(version) -> dict:
+
+    return {
+        "name": version.name,
+        "version": str(version.version),
+        "status": version.status,
+        "source": version.source,
+        "run_id": version.run_id,
+        "description": version.description,
+        "tags": dict(version.tags or {}),
+        "aliases": list(version.aliases or []),
+        "creation_timestamp": version.creation_timestamp,
+        "last_updated_timestamp": version.last_updated_timestamp,
+    }
+
+
+def register_training_run(
+    training_run: TrainingRun,
+    preprocessing_run: PreprocessingRun,
+    model_name: str,
+    description: str | None = None,
+) -> dict:
+
+    validate_model_name(model_name)
+
+    # ---------------------------------------------
+    # 1. Validate the training run
+    # ---------------------------------------------
+
+    if training_run.status != "completed":
+        raise RegistryConflictError(
+            "Only successfully completed training runs can be registered."
+        )
+
+    if not training_run.model_uri:
+        raise RegistryConflictError(
+            "The training run does not contain an MLflow model URI."
+        )
+
+    if preprocessing_run.id != training_run.preprocessing_run_id:
+        raise RegistryConflictError(
+            "The preprocessing run does not match the training run."
+        )
+
+    # ---------------------------------------------
+    # 2. Validate the fitted preprocessing artifact
+    # ---------------------------------------------
+
+    artifact_metadata = (
+        preprocessing_run.config or {}
+    ).get("preprocessor_artifact")
+
+    if not artifact_metadata:
+        raise RegistryConflictError(
+            "The preprocessing run does not contain a saved fitted pipeline."
+        )
+
+    storage_key = artifact_metadata.get("storage_key")
+    expected_storage_key = f"{preprocessing_run.id}.joblib"
+
+    if storage_key != expected_storage_key:
+        raise RegistryConflictError(
+            "The preprocessing artifact reference is invalid."
+        )
+
+    artifact_path = resolve_storage_key(storage_key)
+
+    if not artifact_path.is_file():
+        raise RegistryConflictError(
+            "The fitted preprocessing artifact is missing from local storage."
+        )
+
+    expected_sha256 = artifact_metadata.get("sha256")
+    actual_sha256 = sha256_file(artifact_path)
+
+    if not expected_sha256 or actual_sha256 != expected_sha256:
+        raise RegistryConflictError(
+            "The preprocessing artifact checksum validation failed."
+        )
+
+    # ---------------------------------------------
+    # 3. Connect to MLflow
+    # ---------------------------------------------
+
+    client = get_mlflow_client()
+
+    try:
+
+        # Avoid accidentally registering the same training run
+        # multiple times under the same registered model.
+        registered_models = client.search_registered_models(
+            max_results=1000,
+        )
+
+        existing_model = next(
+            (
+                model
+                for model in registered_models
+                if model.name == model_name
+            ),
+            None,
+        )
+
+        if existing_model is not None:
+
+            existing_versions = client.search_model_versions(
+                filter_string=f"name='{model_name}'",
+            )
+
+            for version in existing_versions:
+
+                existing_training_id = (
+                    version.tags or {}
+                ).get("modelops.training_run_id")
+
+                if existing_training_id == training_run.id:
+                    raise RegistryConflictError(
+                        "This training run is already registered "
+                        f"under model '{model_name}' "
+                        f"as version {version.version}."
+                    )
+
+        # -----------------------------------------
+        # 4. Persist the preprocessing artifact in MLflow
+        # -----------------------------------------
+
+        experiment = mlflow.set_experiment(
+            "ModelOps Registry Artifacts"
+        )
+
+        with mlflow.start_run(
+            experiment_id=experiment.experiment_id,
+            run_name=f"preprocessor-{training_run.id[:8]}",
+        ) as artifact_run:
+
+            artifact_run_id = artifact_run.info.run_id
+
+            mlflow.set_tags({
+                "modelops.artifact_type": "fitted_preprocessor",
+                "modelops.training_run_id": training_run.id,
+                "modelops.preprocessing_run_id": preprocessing_run.id,
+            })
+
+            mlflow.log_artifact(
+                str(artifact_path),
+                artifact_path="preprocessing",
+            )
+
+        preprocessor_uri = (
+            f"runs:/{artifact_run_id}/"
+            f"preprocessing/{storage_key}"
+        )
+
+        # -----------------------------------------
+        # 5. Prepare version metadata
+        # -----------------------------------------
+
+        results = training_run.results or {}
+
+        tags = {
+            "modelops.training_run_id": training_run.id,
+            "modelops.preprocessing_run_id": preprocessing_run.id,
+            "modelops.task_type": preprocessing_run.task_type,
+            "modelops.target_column": preprocessing_run.target_column,
+            "modelops.best_model": training_run.best_model_name or "",
+            "modelops.preprocessor_artifact_uri": preprocessor_uri,
+            "modelops.preprocessor_artifact_sha256": actual_sha256,
+            "modelops.feature_count": str(
+                len(preprocessing_run.feature_columns)
+            ),
+        }
+
+        if results.get("test_metrics"):
+            import json
+
+            tags["modelops.test_metrics"] = json.dumps(
+                results["test_metrics"],
+                sort_keys=True,
+            )
+
+        if results.get("best_cv_metrics"):
+            import json
+
+            tags["modelops.cv_metrics"] = json.dumps(
+                results["best_cv_metrics"],
+                sort_keys=True,
+            )
+
+        # -----------------------------------------
+        # 6. Register the trained MLflow model
+        # -----------------------------------------
+
+        registered_version = mlflow.register_model(
+            model_uri=training_run.model_uri,
+            name=model_name,
+            tags=tags,
+            await_registration_for=120,
+        )
+
+        if registered_version.status != "READY":
+            raise RegistryServiceUnavailable(
+                "MLflow received the registration request, "
+                "but the model version is not ready yet. "
+                f"Current status: {registered_version.status}."
+            )
+
+        if description:
+            client.update_registered_model(
+                name=model_name,
+                description=description,
+            )
+
+        logger.info(
+            "Registered model %s version %s from training run %s",
+            model_name,
+            registered_version.version,
+            training_run.id,
+        )
+
+        return serialize_model_version(
+            registered_version
+        )
+
+    except (
+        RegistryError,
+        ValueError,
+    ):
+        raise
+
+    except MlflowException as exc:
+
+        logger.exception(
+            "MLflow registration failed for training run %s",
+            training_run.id,
+        )
+
+        raise RegistryServiceUnavailable(
+            "MLflow Model Registry operation failed. "
+            "Check that the MLflow server is healthy."
+        ) from exc
+
+
+def list_registered_models() -> list[dict]:
+
+    client = get_mlflow_client()
+
+    try:
+
+        models = client.search_registered_models(
+            max_results=1000,
+        )
+
+        response = []
+
+        for model in models:
+
+            versions = client.search_model_versions(
+                filter_string=f"name='{model.name}'",
+            )
+
+            ordered_versions = sorted(
+                versions,
+                key=lambda item: int(item.version),
+                reverse=True,
+            )
+
+            response.append({
+                "name": model.name,
+                "description": model.description,
+                "tags": dict(model.tags or {}),
+                "aliases": dict(model.aliases or {}),
+                "versions": [
+                    serialize_model_version(version)
+                    for version in ordered_versions
+                ],
+            })
+
+        return sorted(
+            response,
+            key=lambda item: item["name"].lower(),
+        )
+
+    except MlflowException as exc:
+
+        logger.exception(
+            "Could not retrieve registered models."
+        )
+
+        raise RegistryServiceUnavailable(
+            "Could not retrieve models from MLflow."
+        ) from exc
+
+
+def list_model_versions(
+    model_name: str,
+) -> list[dict]:
+
+    validate_model_name(model_name)
+
+    client = get_mlflow_client()
+
+    try:
+
+        client.get_registered_model(model_name)
+
+        versions = client.search_model_versions(
+            filter_string=f"name='{model_name}'",
+        )
+
+        ordered_versions = sorted(
+            versions,
+            key=lambda item: int(item.version),
+            reverse=True,
+        )
+
+        return [
+            serialize_model_version(version)
+            for version in ordered_versions
+        ]
+
+    except MlflowException as exc:
+
+        raise RegistryNotFoundError(
+            f"Registered model '{model_name}' was not found."
+        ) from exc
+
+
+def set_model_alias(
+    model_name: str,
+    version: int,
+    alias: str,
+) -> dict:
+
+    validate_model_name(model_name)
+
+    if not ALIAS_PATTERN.fullmatch(alias):
+        raise ValueError(
+            "Invalid alias. Alias names cannot use reserved "
+            "version-style names such as v1 or v2."
+        )
+
+    client = get_mlflow_client()
+
+    try:
+
+        model_version = client.get_model_version(
+            name=model_name,
+            version=str(version),
+        )
+
+        if model_version.status != "READY":
+            raise RegistryConflictError(
+                "Only READY model versions can receive aliases."
+            )
+
+        client.set_registered_model_alias(
+            name=model_name,
+            alias=alias,
+            version=str(version),
+        )
+
+        updated_version = client.get_model_version(
+            name=model_name,
+            version=str(version),
+        )
+
+        return serialize_model_version(
+            updated_version
+        )
+
+    except RegistryError:
+        raise
+
+    except MlflowException as exc:
+
+        raise RegistryNotFoundError(
+            f"Model '{model_name}' or version {version} was not found."
+        ) from exc
+
+
+def delete_model_alias(
+    model_name: str,
+    alias: str,
+) -> dict:
+
+    validate_model_name(model_name)
+
+    if not ALIAS_PATTERN.fullmatch(alias):
+        raise ValueError("Invalid alias name.")
+
+    client = get_mlflow_client()
+
+    try:
+
+        client.delete_registered_model_alias(
+            name=model_name,
+            alias=alias,
+        )
+
+        return {
+            "success": True,
+            "model_name": model_name,
+            "alias": alias,
+        }
+
+    except MlflowException as exc:
+
+        raise RegistryNotFoundError(
+            f"Alias '{alias}' was not found for model '{model_name}'."
+        ) from exc
