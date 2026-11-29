@@ -5,6 +5,8 @@ import PreprocessingPanel from "./components/PreprocessingPanel";
 
 import ApplyPipelinePanel from "./components/ApplyPipelinePanel";
 
+import TrainingWorkspace from "./components/TrainingWorkspace";
+
 import {
   pairWithLocalRuntime,
   restoreRuntimeSession,
@@ -1384,6 +1386,14 @@ function App() {
               />
 
             )}
+
+            {/* MODEL TRAINING WORKSPACE */}
+
+            <div className="border-t border-white/10 pt-8">
+
+              <TrainingWorkspace />
+
+            </div>
 
           </section>
 
