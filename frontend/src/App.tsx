@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import PreprocessingPanel from "./components/PreprocessingPanel";
 
 import ApplyPipelinePanel from "./components/ApplyPipelinePanel";
-
+import ModelRegistryWorkspace from "./components/ModelRegistryWorkspace";
 import TrainingWorkspace from "./components/TrainingWorkspace";
 
 import {
@@ -1392,6 +1392,14 @@ function App() {
             <div className="border-t border-white/10 pt-8">
 
               <TrainingWorkspace />
+
+            </div>
+
+            {/* MODEL REGISTRY AND INFERENCE */}
+
+            <div className="border-t border-white/10 pt-8">
+
+              <ModelRegistryWorkspace />
 
             </div>
 
