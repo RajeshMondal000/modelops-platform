@@ -7,8 +7,12 @@ import joblib
 import pandas as pd
 import sklearn
 
+import sys
 
-ARTIFACT_VERSION = 1
+import numpy as np
+import scipy
+
+ARTIFACT_VERSION = 2
 
 
 class PipelineArtifactError(RuntimeError):
@@ -32,6 +36,12 @@ def sha256_file(path: Path) -> str:
 def get_library_versions() -> dict[str, str]:
 
     return {
+        "python": (
+            f"{sys.version_info.major}."
+            f"{sys.version_info.minor}"
+        ),
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
         "scikit_learn": sklearn.__version__,
         "pandas": pd.__version__,
         "joblib": joblib.__version__,
