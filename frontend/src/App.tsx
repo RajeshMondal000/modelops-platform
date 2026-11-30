@@ -6,6 +6,7 @@ import PreprocessingPanel from "./components/PreprocessingPanel";
 import ApplyPipelinePanel from "./components/ApplyPipelinePanel";
 import ModelRegistryWorkspace from "./components/ModelRegistryWorkspace";
 import TrainingWorkspace from "./components/TrainingWorkspace";
+import MonitoringWorkspace from "./components/MonitoringWorkspace";
 
 import {
   pairWithLocalRuntime,
@@ -1400,6 +1401,14 @@ function App() {
             <div className="border-t border-white/10 pt-8">
 
               <ModelRegistryWorkspace />
+
+            </div>
+
+            {/* MODEL MONITORING */}
+
+            <div className="border-t border-white/10 pt-8">
+
+              <MonitoringWorkspace />
 
             </div>
 
