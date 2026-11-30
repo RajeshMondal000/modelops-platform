@@ -76,6 +76,17 @@ REGRESSION_METRICS = {
     "r2",
 }
 
+TREE_BASED_MODELS = {
+    "decision_tree",
+    "random_forest",
+    "extra_trees",
+}
+
+# Explicitly reviewed type required by scikit-learn tree estimators.
+SKOPS_TREE_TRUSTED_TYPES = [
+    "sklearn.tree._tree.Tree",
+]
+
 
 def resolve_selection_metric(
     task_type: str,
@@ -767,9 +778,15 @@ def execute_training_experiment(
             "modelops.selection_metric": selection_metric,
         })
 
-        # -----------------------------------------
+                # -----------------------------------------
         # 8. Log final fitted model to MLflow
         # -----------------------------------------
+
+        skops_trusted_types = (
+            SKOPS_TREE_TRUSTED_TYPES
+            if best_model_name in TREE_BASED_MODELS
+            else []
+        )
 
         model_info = mlflow_sklearn.log_model(
             sk_model=best_estimator,
@@ -777,6 +794,10 @@ def execute_training_experiment(
             input_example=X_test.head(
                 min(5, len(X_test))
             ),
+            serialization_format=(
+                mlflow_sklearn.SERIALIZATION_FORMAT_SKOPS
+            ),
+            skops_trusted_types=skops_trusted_types,
         )
 
         model_uri = model_info.model_uri
