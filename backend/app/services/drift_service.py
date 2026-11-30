@@ -655,6 +655,11 @@ def create_reference_baseline_for_version(
     tags = dict(
         model_version.tags or {}
     )
+    if tags.get("modelops.lifecycle_status") == "archived":
+        raise MonitoringConflictError(
+            "Archived model versions cannot be monitored. "
+            "Restore the model version first."
+        )
 
     existing_uri = tags.get(
         "modelops.reference_artifact_uri"
@@ -1175,6 +1180,11 @@ def create_drift_analysis(
     tags = dict(
         model_version.tags or {}
     )
+    if tags.get("modelops.lifecycle_status") == "archived":
+        raise MonitoringConflictError(
+            "Archived model versions cannot be monitored. "
+            "Restore the model version first."
+        )
 
     task_type = tags.get(
         "modelops.task_type"
@@ -1485,3 +1495,74 @@ def get_monitoring_report(
         report,
         include_report_data=True,
     )
+
+# =====================================================
+# MONITORING REPORT LIFECYCLE
+# =====================================================
+
+def delete_monitoring_report(
+    db: Session,
+    report_id: str,
+) -> dict:
+
+    report = db.get(
+        MonitoringReport,
+        report_id,
+    )
+
+    if report is None:
+        raise MonitoringNotFoundError(
+            "Monitoring report not found."
+        )
+
+    try:
+
+        db.delete(report)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "success": True,
+        "report_id": report_id,
+        "message": "Monitoring report deleted.",
+    }
+
+
+def delete_monitoring_reports_for_version(
+    db: Session,
+    model_name: str,
+    version: int,
+) -> dict:
+    """
+    Remove the complete monitoring history for one model version.
+    """
+
+    try:
+
+        result = db.execute(
+            delete(MonitoringReport).where(
+                MonitoringReport.model_name == model_name,
+                MonitoringReport.model_version == str(version),
+            )
+        )
+
+        deleted_count = int(
+            cast(Any, result).rowcount or 0
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "success": True,
+        "model_name": model_name,
+        "version": str(version),
+        "deleted_reports": deleted_count,
+        "message": "Monitoring history cleared.",
+    }

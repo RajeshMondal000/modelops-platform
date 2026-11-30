@@ -107,6 +107,15 @@ def resolve_model_version(
         raise InferenceConflictError(
             "The requested model version is not ready for inference."
         )
+    tags = dict(
+        model_version.tags or {}
+    )
+
+    if tags.get("modelops.lifecycle_status") == "archived":
+        raise InferenceConflictError(
+            "This model version is archived and cannot be used for inference. "
+            "Restore it first."
+        )
 
     return model_version, selected_alias
 

@@ -16,6 +16,13 @@ from app.services.storage import resolve_storage_key
 import mlflow.sklearn as mlflow_sklearn
 
 from app.models.dataset import Dataset
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models.inference_batch import InferenceBatch
+from app.models.monitoring_report import MonitoringReport
 
 from app.services.reference_service import (
     PREDICTION_COLUMN,
@@ -468,6 +475,14 @@ def set_model_alias(
                 "Only READY model versions can receive aliases."
             )
 
+        tags = dict(model_version.tags or {})
+
+        if tags.get("modelops.lifecycle_status") == "archived":
+            raise RegistryConflictError(
+                 "Aliases cannot be assigned to an archived model version. "
+                "Restore the version first."
+            )
+
         client.set_registered_model_alias(
             name=model_name,
             alias=alias,
@@ -522,4 +537,348 @@ def delete_model_alias(
 
         raise RegistryNotFoundError(
             f"Alias '{alias}' was not found for model '{model_name}'."
+        ) from exc
+
+
+# =====================================================
+# REGISTERED MODEL VERSION LIFECYCLE
+# =====================================================
+
+LIFECYCLE_STATUS_TAG = "modelops.lifecycle_status"
+ARCHIVED_AT_TAG = "modelops.archived_at"
+RESTORED_AT_TAG = "modelops.restored_at"
+
+
+def get_model_version_for_lifecycle(
+    client,
+    model_name: str,
+    version: int,
+):
+    validate_model_name(model_name)
+
+    if version < 1:
+        raise ValueError("Model version must be a positive integer.")
+
+    try:
+        registered_model = client.get_registered_model(
+            model_name
+        )
+
+        model_version = client.get_model_version(
+            name=model_name,
+            version=str(version),
+        )
+
+        return registered_model, model_version
+
+    except MlflowException as exc:
+        raise RegistryNotFoundError(
+            f"Model '{model_name}' or version {version} was not found."
+        ) from exc
+
+
+def get_aliases_for_version(
+    registered_model,
+    version: int,
+) -> list[str]:
+
+    aliases = dict(
+        registered_model.aliases or {}
+    )
+
+    return sorted(
+        alias
+        for alias, target_version in aliases.items()
+        if str(target_version) == str(version)
+    )
+
+
+def archive_registered_model_version(
+    model_name: str,
+    version: int,
+) -> dict:
+    """
+    Soft-archive a registered model version using ModelOps tags.
+
+    This does not delete the MLflow model version.
+    """
+
+    client = get_mlflow_client()
+
+    registered_model, model_version = (
+        get_model_version_for_lifecycle(
+            client,
+            model_name,
+            version,
+        )
+    )
+
+    tags = dict(model_version.tags or {})
+
+    if tags.get(LIFECYCLE_STATUS_TAG) == "archived":
+        return serialize_model_version(model_version)
+
+    if model_version.status != "READY":
+        raise RegistryConflictError(
+            "Only READY model versions can be archived."
+        )
+
+    aliases = get_aliases_for_version(
+        registered_model,
+        version,
+    )
+
+    if aliases:
+        raise RegistryConflictError(
+            "Remove these aliases before archiving this version: "
+            + ", ".join(aliases)
+        )
+
+    archived_at = datetime.now(
+        timezone.utc
+    ).isoformat()
+
+    try:
+
+        client.set_model_version_tag(
+            name=model_name,
+            version=str(version),
+            key=LIFECYCLE_STATUS_TAG,
+            value="archived",
+        )
+
+        client.set_model_version_tag(
+            name=model_name,
+            version=str(version),
+            key=ARCHIVED_AT_TAG,
+            value=archived_at,
+        )
+
+        updated = client.get_model_version(
+            name=model_name,
+            version=str(version),
+        )
+
+        return serialize_model_version(updated)
+
+    except MlflowException as exc:
+
+        raise RegistryServiceUnavailable(
+            "Could not archive the registered model version."
+        ) from exc
+
+
+def restore_registered_model_version(
+    model_name: str,
+    version: int,
+) -> dict:
+    """
+    Restore a previously archived model version.
+    """
+
+    client = get_mlflow_client()
+
+    _, model_version = get_model_version_for_lifecycle(
+        client,
+        model_name,
+        version,
+    )
+
+    tags = dict(
+        model_version.tags or {}
+    )
+
+    if tags.get(LIFECYCLE_STATUS_TAG) != "archived":
+        raise RegistryConflictError(
+            "This model version is not archived."
+        )
+
+    try:
+
+        client.set_model_version_tag(
+            name=model_name,
+            version=str(version),
+            key=LIFECYCLE_STATUS_TAG,
+            value="active",
+        )
+
+        client.set_model_version_tag(
+            name=model_name,
+            version=str(version),
+            key=RESTORED_AT_TAG,
+            value=datetime.now(timezone.utc).isoformat(),
+        )
+
+        updated = client.get_model_version(
+            name=model_name,
+            version=str(version),
+        )
+
+        return serialize_model_version(updated)
+
+    except MlflowException as exc:
+
+        raise RegistryServiceUnavailable(
+            "Could not restore the registered model version."
+        ) from exc
+
+
+def delete_registered_model_version(
+    db: Session,
+    model_name: str,
+    version: int,
+) -> dict:
+    """
+    Permanently delete an archived model version.
+
+    Deletion is blocked while:
+      - an alias points to this version
+      - monitoring reports still reference this version
+      - inference telemetry still references this version
+    """
+
+    client = get_mlflow_client()
+
+    registered_model, model_version = (
+        get_model_version_for_lifecycle(
+            client,
+            model_name,
+            version,
+        )
+    )
+
+    tags = dict(
+        model_version.tags or {}
+    )
+
+    if tags.get(LIFECYCLE_STATUS_TAG) != "archived":
+        raise RegistryConflictError(
+            "Archive this model version before permanently deleting it."
+        )
+
+    aliases = get_aliases_for_version(
+        registered_model,
+        version,
+    )
+
+    if aliases:
+        raise RegistryConflictError(
+            "Cannot delete this version while aliases point to it: "
+            + ", ".join(aliases)
+        )
+
+    report_count = db.scalar(
+        select(func.count())
+        .select_from(MonitoringReport)
+        .where(
+            MonitoringReport.model_name == model_name,
+            MonitoringReport.model_version == str(version),
+        )
+    ) or 0
+
+    telemetry_count = db.scalar(
+        select(func.count())
+        .select_from(InferenceBatch)
+        .where(
+            InferenceBatch.model_name == model_name,
+            InferenceBatch.model_version == str(version),
+        )
+    ) or 0
+
+    dependencies = []
+
+    if report_count:
+        dependencies.append(
+            f"{report_count} monitoring report(s)"
+        )
+
+    if telemetry_count:
+        dependencies.append(
+            f"{telemetry_count} inference batch(es)"
+        )
+
+    if dependencies:
+        raise RegistryConflictError(
+            "Cannot permanently delete this model version because "
+            + " and ".join(dependencies)
+            + " still reference it. Remove the associated monitoring "
+            "history and inference telemetry first."
+        )
+
+    try:
+
+        client.delete_model_version(
+            name=model_name,
+            version=str(version),
+        )
+
+    except MlflowException as exc:
+
+        raise RegistryServiceUnavailable(
+            "MLflow could not permanently delete the model version."
+        ) from exc
+
+    logger.warning(
+        "Permanently deleted registered model %s version %s",
+        model_name,
+        version,
+    )
+
+    return {
+        "success": True,
+        "model_name": model_name,
+        "version": str(version),
+        "message": "Registered model version permanently deleted.",
+    }
+
+
+def delete_empty_registered_model(
+    model_name: str,
+) -> dict:
+    """
+    Delete the registered-model container only after all its versions
+    have been permanently removed.
+    """
+
+    validate_model_name(model_name)
+
+    client = get_mlflow_client()
+
+    try:
+
+        client.get_registered_model(model_name)
+
+        versions = client.search_model_versions(
+            filter_string=f"name='{model_name}'",
+            max_results=1000,
+        )
+
+        if versions:
+            version_numbers = ", ".join(
+                str(item.version)
+                for item in versions
+            )
+
+            raise RegistryConflictError(
+                "This registered model still contains version(s): "
+                f"{version_numbers}. Delete each version individually first."
+            )
+
+        client.delete_registered_model(
+            name=model_name,
+        )
+
+        return {
+            "success": True,
+            "model_name": model_name,
+            "message": "Empty registered model deleted.",
+        }
+
+    except RegistryError:
+        raise
+
+    except MlflowException as exc:
+
+        raise RegistryNotFoundError(
+            f"Registered model '{model_name}' was not found."
         ) from exc

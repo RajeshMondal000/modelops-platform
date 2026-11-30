@@ -17,6 +17,10 @@ import {
     setModelAlias,
     type PredictionResponse,
     type RegisteredModel,
+    archiveRegisteredModelVersion,
+    restoreRegisteredModelVersion,
+    deleteRegisteredModelVersion,
+    deleteEmptyRegisteredModel,
 } from "../services/registry";
 
 
@@ -275,6 +279,8 @@ export default function ModelRegistryWorkspace() {
 
     const [aliasBusy, setAliasBusy] = useState(false);
 
+    const [lifecycleBusy, setLifecycleBusy] = useState(false);
+
 
     // -----------------------------------
     // INFERENCE
@@ -439,6 +445,18 @@ export default function ModelRegistryWorkspace() {
         )
         : null;
 
+    const activeVersionArchived =
+        activeVersion?.tags["modelops.lifecycle_status"] === "archived";
+
+
+    const activeVersionAliases = (
+        activeModel && activeVersion
+            ? Object.entries(activeModel.aliases ?? {})
+                .filter(([, version]) => version === activeVersion.version)
+                .map(([alias]) => alias)
+            : []
+    );
+
 
     const inferenceAliasOptions = aliasEntries.filter(
         ([, version]) =>
@@ -533,6 +551,13 @@ export default function ModelRegistryWorkspace() {
 
     async function handleSetAlias() {
 
+        if (
+            activeVersion?.tags["modelops.lifecycle_status"] === "archived"
+        ) {
+            setError("Restore this version before assigning an alias.");
+            return;
+        }
+
         if (!activeModel || !activeVersion) {
             setError("Select a registered model version first.");
             return;
@@ -611,6 +636,174 @@ export default function ModelRegistryWorkspace() {
         } finally {
 
             setAliasBusy(false);
+
+        }
+    }
+
+    async function handleArchiveVersion() {
+
+        if (!activeModel || !activeVersion) return;
+
+        if (activeVersionAliases.length > 0) {
+            setError(
+                "Remove all aliases from this version before archiving it.",
+            );
+            return;
+        }
+
+        const confirmed = window.confirm(
+            `Archive ${activeModel.name} version ${activeVersion.version}?\n\n` +
+            "This version will no longer be available for inference or monitoring. " +
+            "You can restore it later.",
+        );
+
+        if (!confirmed) return;
+
+        setLifecycleBusy(true);
+        setError(null);
+        setNotice(null);
+
+        try {
+
+            await archiveRegisteredModelVersion(
+                activeModel.name,
+                Number(activeVersion.version),
+            );
+
+            setNotice(
+                `${activeModel.name} version ${activeVersion.version} archived.`,
+            );
+
+            await handleRefreshWorkspace();
+
+        } catch (err) {
+
+            setError(getErrorMessage(err));
+
+        } finally {
+
+            setLifecycleBusy(false);
+
+        }
+    }
+
+
+    async function handleRestoreVersion() {
+
+        if (!activeModel || !activeVersion) return;
+
+        setLifecycleBusy(true);
+        setError(null);
+        setNotice(null);
+
+        try {
+
+            await restoreRegisteredModelVersion(
+                activeModel.name,
+                Number(activeVersion.version),
+            );
+
+            setNotice(
+                `${activeModel.name} version ${activeVersion.version} restored.`,
+            );
+
+            await handleRefreshWorkspace();
+
+        } catch (err) {
+
+            setError(getErrorMessage(err));
+
+        } finally {
+
+            setLifecycleBusy(false);
+
+        }
+    }
+
+
+    async function handleDeleteVersion() {
+
+        if (!activeModel || !activeVersion) return;
+
+        if (!activeVersionArchived) {
+            setError("Archive the version before permanently deleting it.");
+            return;
+        }
+
+        const confirmed = window.confirm(
+            `Permanently delete ${activeModel.name} version ${activeVersion.version}?\n\n` +
+            "This operation cannot be undone. Monitoring reports and inference " +
+            "telemetry must be cleared first.",
+        );
+
+        if (!confirmed) return;
+
+        setLifecycleBusy(true);
+        setError(null);
+        setNotice(null);
+
+        try {
+
+            await deleteRegisteredModelVersion(
+                activeModel.name,
+                Number(activeVersion.version),
+            );
+
+            setSelectedVersion("");
+            setPredictionResult(null);
+
+            setNotice(
+                `${activeModel.name} version ${activeVersion.version} permanently deleted.`,
+            );
+
+            await handleRefreshWorkspace();
+
+        } catch (err) {
+
+            setError(getErrorMessage(err));
+
+        } finally {
+
+            setLifecycleBusy(false);
+
+        }
+    }
+
+
+    async function handleDeleteEmptyModel(modelName: string) {
+
+        const confirmed = window.confirm(
+            `Permanently delete the empty registered model "${modelName}"?`,
+        );
+
+        if (!confirmed) return;
+
+        setLifecycleBusy(true);
+        setError(null);
+        setNotice(null);
+
+        try {
+
+            await deleteEmptyRegisteredModel(modelName);
+
+            if (selectedModelName === modelName) {
+                setSelectedModelName("");
+                setSelectedVersion("");
+            }
+
+            setNotice(
+                `Registered model "${modelName}" deleted.`,
+            );
+
+            await handleRefreshWorkspace();
+
+        } catch (err) {
+
+            setError(getErrorMessage(err));
+
+        } finally {
+
+            setLifecycleBusy(false);
 
         }
     }
@@ -1135,6 +1328,18 @@ export default function ModelRegistryWorkspace() {
                                                 Inspect
                                             </button>
 
+                                            {model.versions.length === 0 && (
+
+                                                <button
+                                                    onClick={() => void handleDeleteEmptyModel(model.name)}
+                                                    disabled={lifecycleBusy}
+                                                    className="ml-2 rounded-md border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-400/10 disabled:opacity-40"
+                                                >
+                                                    Delete Empty Model
+                                                </button>
+
+                                            )}
+
                                         </td>
 
                                     </tr>
@@ -1395,6 +1600,91 @@ export default function ModelRegistryWorkspace() {
                                     >
                                         {aliasBusy ? "Updating..." : "Set Alias"}
                                     </button>
+
+                                </div>
+
+                            </div>
+
+                            {/* VERSION LIFECYCLE */}
+
+                            <div className="rounded-xl border border-white/10 bg-white/[0.025] p-5">
+
+                                <div className="flex flex-wrap items-start justify-between gap-4">
+
+                                    <div>
+
+                                        <h4 className="font-semibold text-slate-200">
+                                            Version lifecycle
+                                        </h4>
+
+                                        <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
+                                            Archive a version to disable new inference and monitoring
+                                            without losing its registry metadata. Permanent deletion
+                                            requires its monitoring history and inference telemetry
+                                            to be cleared first.
+                                        </p>
+
+                                        <p className="mt-3 text-xs text-slate-400">
+                                            Current status:{" "}
+                                            <span className={
+                                                activeVersionArchived
+                                                    ? "font-semibold text-amber-300"
+                                                    : "font-semibold text-emerald-300"
+                                            }>
+                                                {activeVersionArchived ? "Archived" : "Active"}
+                                            </span>
+                                        </p>
+
+                                        {activeVersionAliases.length > 0 && (
+                                            <p className="mt-2 text-xs text-amber-300">
+                                                Remove aliases before archiving:{" "}
+                                                {activeVersionAliases.join(", ")}
+                                            </p>
+                                        )}
+
+                                    </div>
+
+
+                                    <div className="flex flex-wrap gap-2">
+
+                                        {activeVersionArchived ? (
+
+                                            <button
+                                                onClick={() => void handleRestoreVersion()}
+                                                disabled={lifecycleBusy}
+                                                className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-4 py-2.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-400/20 disabled:opacity-40"
+                                            >
+                                                {lifecycleBusy ? "Processing..." : "Restore Version"}
+                                            </button>
+
+                                        ) : (
+
+                                            <button
+                                                onClick={() => void handleArchiveVersion()}
+                                                disabled={
+                                                    lifecycleBusy ||
+                                                    activeVersionAliases.length > 0
+                                                }
+                                                className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-4 py-2.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-400/20 disabled:opacity-40"
+                                            >
+                                                {lifecycleBusy ? "Processing..." : "Archive Version"}
+                                            </button>
+
+                                        )}
+
+
+                                        <button
+                                            onClick={() => void handleDeleteVersion()}
+                                            disabled={
+                                                lifecycleBusy ||
+                                                !activeVersionArchived
+                                            }
+                                            className="rounded-lg border border-red-400/25 bg-red-400/10 px-4 py-2.5 text-xs font-semibold text-red-300 transition hover:bg-red-400/20 disabled:opacity-40"
+                                        >
+                                            Permanently Delete
+                                        </button>
+
+                                    </div>
 
                                 </div>
 

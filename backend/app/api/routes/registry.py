@@ -28,6 +28,10 @@ from app.services.registry_service import (
     list_registered_models,
     register_training_run,
     set_model_alias,
+    archive_registered_model_version,
+    restore_registered_model_version,
+    delete_registered_model_version,
+    delete_empty_registered_model,
 )
 from app.models.dataset import Dataset
 
@@ -237,6 +241,162 @@ def remove_model_alias(
 
     except RegistryServiceUnavailable as exc:
 
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post("/models/{model_name}/versions/{version}/archive")
+def archive_model_version(
+    model_name: str,
+    version: int,
+    _token: str = Depends(require_runtime_auth),
+):
+
+    try:
+
+        return archive_registered_model_version(
+            model_name=model_name,
+            version=version,
+        )
+
+    except RegistryConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryServiceUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post("/models/{model_name}/versions/{version}/restore")
+def restore_model_version(
+    model_name: str,
+    version: int,
+    _token: str = Depends(require_runtime_auth),
+):
+
+    try:
+
+        return restore_registered_model_version(
+            model_name=model_name,
+            version=version,
+        )
+
+    except RegistryConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryServiceUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
+
+
+@router.delete("/models/{model_name}/versions/{version}")
+def permanently_delete_model_version(
+    model_name: str,
+    version: int,
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+
+    try:
+
+        return delete_registered_model_version(
+            db=db,
+            model_name=model_name,
+            version=version,
+        )
+
+    except RegistryConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryServiceUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
+
+
+@router.delete("/models/{model_name}")
+def permanently_delete_empty_model(
+    model_name: str,
+    _token: str = Depends(require_runtime_auth),
+):
+
+    try:
+
+        return delete_empty_registered_model(
+            model_name=model_name,
+        )
+
+    except RegistryConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except RegistryServiceUnavailable as exc:
         raise HTTPException(
             status_code=503,
             detail=str(exc),

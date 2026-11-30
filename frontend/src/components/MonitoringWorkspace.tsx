@@ -18,12 +18,23 @@ import {
     runDriftAnalysis,
     listMonitoringReports,
     getMonitoringReport,
+    deleteMonitoringReport,
+    clearMonitoringReportsForVersion,
 } from "../services/monitoring";
 
 import type {
     MonitoringReport,
     MonitoringReportList,
 } from "../services/monitoring";
+
+import {
+    getInferenceTelemetrySummary,
+    deleteInferenceTelemetryForVersion,
+} from "../services/telemetry";
+
+import type {
+    InferenceTelemetrySummary,
+} from "../services/telemetry";
 
 
 function getErrorMessage(error: unknown): string {
@@ -75,7 +86,10 @@ function getReadyVersions(
     if (!model) return [];
 
     return [...model.versions]
-        .filter(version => version.status === "READY")
+        .filter(version =>
+            version.status === "READY" &&
+            version.tags?.["modelops.lifecycle_status"] !== "archived",
+        )
         .sort(
             (a, b) =>
                 Number(b.version) - Number(a.version),
@@ -335,6 +349,18 @@ function MonitoringWorkspace() {
     const [historyRefresh, setHistoryRefresh] =
         useState(0);
 
+    const [deletingReportId, setDeletingReportId] =
+        useState("");
+
+    const [clearingReports, setClearingReports] =
+        useState(false);
+
+    const [clearingTelemetry, setClearingTelemetry] =
+        useState(false);
+
+    const [telemetrySummary, setTelemetrySummary] =
+        useState<InferenceTelemetrySummary | null>(null);
+
 
     const [error, setError] =
         useState<string | null>(null);
@@ -404,10 +430,7 @@ function MonitoringWorkspace() {
                 setModels(result.items);
 
                 const firstModel = result.items.find(
-                    model =>
-                        model.versions.some(
-                            version => version.status === "READY",
-                        ),
+                    model => getReadyVersions(model).length > 0,
                 );
 
                 if (firstModel) {
@@ -463,15 +486,25 @@ function MonitoringWorkspace() {
 
             try {
 
-                const result = await listMonitoringReports(
-                    selectedModelName,
-                    Number(selectedVersion),
-                    50,
-                );
+                const [result, telemetry] = await Promise.all([
+
+                    listMonitoringReports(
+                        selectedModelName,
+                        Number(selectedVersion),
+                        50,
+                    ),
+
+                    getInferenceTelemetrySummary(
+                        selectedModelName,
+                        Number(selectedVersion),
+                    ),
+
+                ]);
 
                 if (cancelled) return;
 
                 setReports(result.items);
+                setTelemetrySummary(telemetry);
 
                 // Select the newest report automatically.
                 setSelectedReportId(
@@ -569,6 +602,11 @@ function MonitoringWorkspace() {
             ? activeReport
             : null;
 
+    const visibleTelemetrySummary =
+        selectedModelName && selectedVersion
+            ? telemetrySummary
+            : null;
+
 
     // -----------------------------------
     // MODEL SELECTION
@@ -592,6 +630,7 @@ function MonitoringWorkspace() {
         setSelectedReportId("");
         setActiveReport(null);
         setReports([]);
+        setTelemetrySummary(null);
 
         setError(null);
         setNotice(null);
@@ -605,6 +644,7 @@ function MonitoringWorkspace() {
         setSelectedReportId("");
         setActiveReport(null);
         setReports([]);
+        setTelemetrySummary(null);
 
         setError(null);
         setNotice(null);
@@ -635,6 +675,140 @@ function MonitoringWorkspace() {
         } finally {
 
             setRefreshing(false);
+
+        }
+    }
+
+
+    async function handleDeleteReport(reportId: string) {
+
+        if (!selectedModelName || !selectedVersion) return;
+
+        const confirmed = window.confirm(
+            "Permanently delete this monitoring report?",
+        );
+
+        if (!confirmed) return;
+
+        setDeletingReportId(reportId);
+        setError(null);
+        setNotice(null);
+
+        try {
+
+            await deleteMonitoringReport(reportId);
+
+            if (selectedReportId === reportId) {
+                setSelectedReportId("");
+                setActiveReport(null);
+            }
+
+            setNotice("Monitoring report deleted.");
+
+            setHistoryRefresh(value => value + 1);
+
+        } catch (err) {
+
+            setError(getErrorMessage(err));
+
+        } finally {
+
+            setDeletingReportId("");
+
+        }
+    }
+
+
+    async function handleClearMonitoringHistory() {
+
+        if (!selectedModelName || !selectedVersion) return;
+
+        const confirmed = window.confirm(
+            `Delete all monitoring reports for ${selectedModelName} version ${selectedVersion}?\n\n` +
+            "This cannot be undone.",
+        );
+
+        if (!confirmed) return;
+
+        setClearingReports(true);
+        setError(null);
+        setNotice(null);
+
+        try {
+
+            const result = await clearMonitoringReportsForVersion(
+                selectedModelName,
+                Number(selectedVersion),
+            );
+
+            setSelectedReportId("");
+            setActiveReport(null);
+
+            setNotice(
+                `${result.deleted_reports} monitoring report(s) deleted.`,
+            );
+
+            setHistoryRefresh(value => value + 1);
+
+        } catch (err) {
+
+            setError(getErrorMessage(err));
+
+        } finally {
+
+            setClearingReports(false);
+
+        }
+    }
+
+
+    async function handleClearInferenceTelemetry() {
+
+        if (!selectedModelName || !selectedVersion) return;
+
+        const batchCount = visibleTelemetrySummary?.batch_count ?? 0;
+
+        if (batchCount === 0) return;
+
+        const confirmed = window.confirm(
+            `Delete all ${batchCount} inference batch(es) for ` +
+            `${selectedModelName} version ${selectedVersion}?\n\n` +
+            "This telemetry is used for future drift analysis. " +
+            "You will need to generate new predictions to build a new current-data window.",
+        );
+
+        if (!confirmed) return;
+
+        setClearingTelemetry(true);
+        setError(null);
+        setNotice(null);
+
+        try {
+
+            const result = await deleteInferenceTelemetryForVersion(
+                selectedModelName,
+                Number(selectedVersion),
+            );
+
+            const updatedSummary = await getInferenceTelemetrySummary(
+                selectedModelName,
+                Number(selectedVersion),
+            );
+
+            setTelemetrySummary(updatedSummary);
+
+            setNotice(
+                `${result.deleted_batches} inference batch(es) and ` +
+                `${result.deleted_records} prediction record(s) deleted.`,
+            );
+
+        } catch (err) {
+
+            setError(getErrorMessage(err));
+
+        } finally {
+
+            setClearingTelemetry(false);
 
         }
     }
@@ -1270,9 +1444,71 @@ function MonitoringWorkspace() {
 
                     </div>
 
-                    <span className="text-xs text-slate-500">
-                        {visibleReports.length} report(s)
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3">
+
+                        <span className="text-xs text-slate-500">
+                            {visibleReports.length} report(s)
+                        </span>
+
+                        <button
+                            onClick={() => void handleClearMonitoringHistory()}
+                            disabled={
+                                clearingReports ||
+                                visibleReports.length === 0
+                            }
+                            className="rounded-lg border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-400/10 disabled:opacity-40"
+                        >
+                            {clearingReports ? "Clearing..." : "Clear History"}
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                {/* INFERENCE TELEMETRY */}
+
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 bg-white/[0.015] p-5">
+
+                    <div>
+
+                        <h4 className="text-sm font-semibold text-slate-200">
+                            Inference telemetry
+                        </h4>
+
+                        <p className="mt-1 text-xs text-slate-500">
+                            {visibleTelemetrySummary
+                                ? `${visibleTelemetrySummary.batch_count.toLocaleString()} batches · ` +
+                                `${visibleTelemetrySummary.record_count.toLocaleString()} prediction records`
+                                : "Loading telemetry information..."}
+                        </p>
+
+                        {visibleTelemetrySummary && (
+                            <p className="mt-1 text-xs text-slate-600">
+                                Automatic retention: {visibleTelemetrySummary.retention_days} days
+
+                                {visibleTelemetrySummary.oldest_created_at
+                                    ? ` · Oldest: ${formatDate(visibleTelemetrySummary.oldest_created_at)}`
+                                    : ""}
+                            </p>
+                        )}
+
+                    </div>
+
+
+                    <button
+                        onClick={() => void handleClearInferenceTelemetry()}
+                        disabled={
+                            clearingTelemetry ||
+                            !visibleTelemetrySummary ||
+                            visibleTelemetrySummary.batch_count === 0
+                        }
+                        className="rounded-lg border border-red-400/20 px-4 py-2.5 text-xs font-medium text-red-300 transition hover:bg-red-400/10 disabled:opacity-40"
+                    >
+                        {clearingTelemetry
+                            ? "Clearing..."
+                            : "Clear Version Telemetry"}
+                    </button>
 
                 </div>
 
@@ -1316,6 +1552,7 @@ function MonitoringWorkspace() {
                                     <th className="px-5 py-4">Drift share</th>
                                     <th className="px-5 py-4">Prediction</th>
                                     <th className="px-5 py-4">Status</th>
+                                    <th className="px-5 py-4">Action</th>
                                 </tr>
 
                             </thead>
@@ -1391,6 +1628,24 @@ function MonitoringWorkspace() {
                                                     ? "Drift detected"
                                                     : "Stable"}
                                             </span>
+
+                                        </td>
+
+
+                                        <td className="px-5 py-4">
+
+                                            <button
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    void handleDeleteReport(report.id);
+                                                }}
+                                                disabled={deletingReportId === report.id}
+                                                className="rounded-md border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-400/10 disabled:opacity-40"
+                                            >
+                                                {deletingReportId === report.id
+                                                    ? "Deleting..."
+                                                    : "Delete"}
+                                            </button>
 
                                         </td>
 

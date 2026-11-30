@@ -18,6 +18,8 @@ from app.services.drift_service import (
     create_reference_baseline_for_version,
     get_monitoring_report,
     list_monitoring_reports,
+    delete_monitoring_report,
+    delete_monitoring_reports_for_version,
 )
 
 
@@ -167,3 +169,41 @@ def get_monitoring_report_details(
             status_code=404,
             detail=str(exc),
         ) from exc
+
+
+@router.delete("/reports/{report_id}")
+def delete_report(
+    report_id: str,
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+
+    try:
+
+        return delete_monitoring_report(
+            db=db,
+            report_id=report_id,
+        )
+
+    except MonitoringNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+
+@router.delete(
+    "/models/{model_name}/versions/{version}/reports",
+)
+def clear_version_monitoring_history(
+    model_name: str,
+    version: int,
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+
+    return delete_monitoring_reports_for_version(
+        db=db,
+        model_name=model_name,
+        version=version,
+    )

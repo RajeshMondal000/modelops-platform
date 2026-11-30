@@ -156,3 +156,42 @@ export async function getMonitoringReport(
 
     return response.json();
 }
+
+export async function deleteMonitoringReport(
+    reportId: string,
+): Promise<{ success: boolean; report_id: string }> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/monitoring/reports/${encodeURIComponent(reportId)}`,
+        {
+            method: "DELETE",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}
+
+
+export async function clearMonitoringReportsForVersion(
+    modelName: string,
+    version: number,
+): Promise<{
+    success: boolean;
+    deleted_reports: number;
+}> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/monitoring/models/${encodeURIComponent(modelName)}/versions/${version}/reports`,
+        {
+            method: "DELETE",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}

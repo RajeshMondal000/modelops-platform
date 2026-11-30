@@ -175,3 +175,86 @@ export async function predictWithModel(
 
     return response.json();
 }
+
+export async function archiveRegisteredModelVersion(
+    modelName: string,
+    version: number,
+): Promise<ModelVersion> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/registry/models/${encodeURIComponent(modelName)}/versions/${version}/archive`,
+        {
+            method: "POST",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}
+
+
+export async function restoreRegisteredModelVersion(
+    modelName: string,
+    version: number,
+): Promise<ModelVersion> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/registry/models/${encodeURIComponent(modelName)}/versions/${version}/restore`,
+        {
+            method: "POST",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}
+
+
+export async function deleteRegisteredModelVersion(
+    modelName: string,
+    version: number,
+): Promise<{
+    success: boolean;
+    model_name: string;
+    version: string;
+    message: string;
+}> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/registry/models/${encodeURIComponent(modelName)}/versions/${version}`,
+        {
+            method: "DELETE",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}
+
+
+export async function deleteEmptyRegisteredModel(
+    modelName: string,
+): Promise<{
+    success: boolean;
+    model_name: string;
+    message: string;
+}> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/registry/models/${encodeURIComponent(modelName)}`,
+        {
+            method: "DELETE",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}
