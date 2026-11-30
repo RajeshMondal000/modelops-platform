@@ -160,3 +160,29 @@ export async function getTrainingRun(
 
     return response.json();
 }
+
+
+export interface TrainingRunDeleteResponse {
+    success: boolean;
+    training_run_id: string;
+    mlflow_runs_marked_deleted: boolean;
+    message: string;
+}
+
+
+export async function deleteTrainingRun(
+    trainingRunId: string,
+): Promise<TrainingRunDeleteResponse> {
+
+    const response = await authenticatedRuntimeFetch(
+        `/api/v1/training/runs/${encodeURIComponent(trainingRunId)}`,
+        {
+            method: "DELETE",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+
+    return response.json();
+}

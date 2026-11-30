@@ -145,3 +145,20 @@ export async function applySavedPipeline(
 
     return response.json();
 }
+
+
+
+export async function deletePreprocessingRun(
+    runId: string,
+): Promise<void> {
+
+    await authenticatedRuntimeFetch(
+        `/api/v1/preprocessing/runs/${encodeURIComponent(runId)}`,
+        {
+            method: "DELETE",
+            headers: {
+                Accept: "application/json",
+            },
+        },
+    );
+}

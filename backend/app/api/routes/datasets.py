@@ -40,6 +40,11 @@ from app.services.storage import (
     resolve_storage_key,
 )
 
+from app.services.lifecycle_service import (
+    LifecycleConflictError,
+    delete_dataset_safely,
+)
+
 
 logger = logging.getLogger("modelops.datasets")
 
@@ -373,26 +378,36 @@ def delete_dataset(
     _token: str = Depends(require_runtime_auth),
 ):
 
-    dataset = get_dataset_or_404(dataset_id, db)
-    storage_key = dataset.storage_key
+    dataset = get_dataset_or_404(
+        dataset_id,
+        db,
+    )
 
-    db.delete(dataset)
-    db.commit()
-
-    # Remove the physical file after the metadata transaction succeeds.
     try:
-        path = resolve_storage_key(storage_key)
-        path.unlink(missing_ok=True)
 
-    except (OSError, ValueError):
-        # The metadata is already deleted. Log an orphaned file for cleanup.
+        return delete_dataset_safely(
+            db=db,
+            dataset=dataset,
+        )
+
+    except LifecycleConflictError as exc:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+
+        db.rollback()
+
         logger.exception(
-            "Dataset metadata deleted but file cleanup failed: %s",
+            "Could not delete dataset %s",
             dataset_id,
         )
 
-    return DatasetDeleteResponse(
-        success=True,
-        dataset_id=dataset_id,
-        message="Dataset deleted successfully.",
-    )
+        raise HTTPException(
+            status_code=500,
+            detail="Dataset deletion failed.",
+        ) from exc
+

@@ -7,18 +7,21 @@ import {
 
 import {
     listPreprocessingRuns,
+    deletePreprocessingRun,
     type PreprocessingRun,
 } from "../services/preprocessing";
 
 import {
     createTrainingRun,
     listTrainingRuns,
+    deleteTrainingRun,
     type ModelName,
     type SelectionMetric,
     type TrainingRequest,
     type TrainingRun,
     type CandidateResult,
 } from "../services/training";
+
 
 
 const CLASSIFICATION_MODELS: ModelName[] = [
@@ -323,6 +326,9 @@ export default function TrainingWorkspace() {
     const [loadingPipelines, setLoadingPipelines] =
         useState(true);
 
+    const [deletingPreprocessingId, setDeletingPreprocessingId] =
+        useState<string | null>(null);
+
     const [pipelineError, setPipelineError] =
         useState<string | null>(null);
 
@@ -362,6 +368,10 @@ export default function TrainingWorkspace() {
 
     const [loadingHistory, setLoadingHistory] =
         useState(true);
+
+    const [deletingTrainingId, setDeletingTrainingId] =
+        useState<string | null>(null);
+
 
     const [historyError, setHistoryError] =
         useState<string | null>(null);
@@ -576,6 +586,178 @@ export default function TrainingWorkspace() {
 
             setSelectedModels(CLASSIFICATION_MODELS);
             setSelectionMetric("f1_weighted");
+
+        }
+    }
+
+
+    async function handleRefreshPreprocessingRuns() {
+
+        setLoadingPipelines(true);
+        setPipelineError(null);
+
+        try {
+
+            const response = await listPreprocessingRuns();
+
+            const usableRuns = response.items.filter(
+                hasSavedPipeline,
+            );
+
+            setPreprocessingRuns(usableRuns);
+
+            const currentSelectionExists = usableRuns.some(
+                run => run.id === selectedPreprocessingId,
+            );
+
+            if (!currentSelectionExists) {
+
+                const nextRun = usableRuns[0];
+
+                if (nextRun) {
+                    handlePreprocessingSelection(nextRun.id);
+                } else {
+                    setSelectedPreprocessingId("");
+                    setSelectedModels(CLASSIFICATION_MODELS);
+                    setSelectionMetric("f1_weighted");
+                }
+            }
+
+        } catch (err) {
+
+            setPipelineError(
+                getErrorMessage(err),
+            );
+
+        } finally {
+
+            setLoadingPipelines(false);
+
+        }
+    }
+
+
+    async function handleDeletePreprocessing(
+        run: PreprocessingRun,
+    ) {
+
+        const confirmed = window.confirm(
+            [
+                `Delete preprocessing run ${run.id}?`,
+                "",
+                "This will permanently remove:",
+                "- The preprocessing-run record",
+                "- Its generated training dataset",
+                "- Its generated test dataset",
+                "- Its fitted preprocessing artifact",
+                "- Its transformed output datasets, if any",
+                "",
+                "The original uploaded source dataset will be retained.",
+                "",
+                "The operation will be blocked if another workflow depends on it.",
+            ].join("\n"),
+        );
+
+        if (!confirmed) return;
+
+        setDeletingPreprocessingId(run.id);
+        setPipelineError(null);
+
+        try {
+
+            await deletePreprocessingRun(run.id);
+
+            const remainingRuns = preprocessingRuns.filter(
+                item => item.id !== run.id,
+            );
+
+            setPreprocessingRuns(remainingRuns);
+
+            if (selectedPreprocessingId === run.id) {
+
+                const nextRun = remainingRuns[0];
+
+                if (nextRun) {
+                    handlePreprocessingSelection(nextRun.id);
+                } else {
+                    setSelectedPreprocessingId("");
+                    setSelectedModels(CLASSIFICATION_MODELS);
+                    setSelectionMetric("f1_weighted");
+                }
+            }
+
+            setPipelineError(null);
+
+        } catch (err) {
+
+            setPipelineError(
+                getErrorMessage(err),
+            );
+
+        } finally {
+
+            setDeletingPreprocessingId(null);
+
+        }
+    }
+
+
+    async function handleDeleteTraining(
+        run: TrainingRun,
+    ) {
+
+        if (
+            run.status === "queued" ||
+            run.status === "running"
+        ) {
+            setHistoryError(
+                "An active training experiment cannot be deleted.",
+            );
+            return;
+        }
+
+        const confirmed = window.confirm(
+            [
+                `Delete training run ${run.id}?`,
+                "",
+                "This will remove its ModelOps training-history record.",
+                "Its associated MLflow runs will be marked deleted.",
+                "Underlying MLflow artifacts may remain until garbage collection.",
+                "",
+                "The operation will be blocked if a registered model depends on it.",
+            ].join("\n"),
+        );
+
+        if (!confirmed) return;
+
+        setDeletingTrainingId(run.id);
+        setHistoryError(null);
+
+        try {
+
+            await deleteTrainingRun(run.id);
+
+            setTrainingRuns(previous =>
+                previous.filter(item => item.id !== run.id),
+            );
+
+            setTotalTrainingRuns(previous =>
+                Math.max(0, previous - 1),
+            );
+
+            if (selectedTrainingRunId === run.id) {
+                setSelectedTrainingRunId("");
+            }
+
+        } catch (err) {
+
+            setHistoryError(
+                getErrorMessage(err),
+            );
+
+        } finally {
+
+            setDeletingTrainingId(null);
 
         }
     }
@@ -817,9 +999,46 @@ export default function TrainingWorkspace() {
 
                     <div>
 
-                        <label className={labelClass}>
-                            Prepared dataset / preprocessing run
-                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+
+                            <label className={labelClass}>
+                                Prepared dataset / preprocessing run
+                            </label>
+
+                            <div className="flex items-center gap-2">
+
+                                <button
+                                    type="button"
+                                    onClick={handleRefreshPreprocessingRuns}
+                                    disabled={loadingPipelines}
+                                    className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                                >
+                                    {loadingPipelines ? "Refreshing..." : "Refresh"}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (selectedPreprocessingRun) {
+                                            void handleDeletePreprocessing(
+                                                selectedPreprocessingRun,
+                                            );
+                                        }
+                                    }}
+                                    disabled={
+                                        !selectedPreprocessingRun ||
+                                        deletingPreprocessingId !== null
+                                    }
+                                    className="rounded-lg border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                    {deletingPreprocessingId
+                                        ? "Deleting..."
+                                        : "Delete selected"}
+                                </button>
+
+                            </div>
+
+                        </div>
 
 
                         {loadingPipelines ? (
@@ -1211,7 +1430,7 @@ export default function TrainingWorkspace() {
                                     <th className="px-6 py-4">Status</th>
                                     <th className="px-6 py-4">Best model</th>
                                     <th className="px-6 py-4">Created</th>
-                                    <th className="px-6 py-4">Action</th>
+                                    <th className="px-6 py-4">Actions</th>
                                 </tr>
 
                             </thead>
@@ -1263,14 +1482,34 @@ export default function TrainingWorkspace() {
 
                                         <td className="px-6 py-4">
 
-                                            <button
-                                                onClick={() =>
-                                                    setSelectedTrainingRunId(run.id)
-                                                }
-                                                className="rounded-md border border-indigo-400/20 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/10"
-                                            >
-                                                View results
-                                            </button>
+                                            <div className="flex items-center gap-2">
+
+                                                <button
+                                                    onClick={() =>
+                                                        setSelectedTrainingRunId(run.id)
+                                                    }
+                                                    className="rounded-md border border-indigo-400/20 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/10"
+                                                >
+                                                    View results
+                                                </button>
+
+                                                <button
+                                                    onClick={() => {
+                                                        void handleDeleteTraining(run);
+                                                    }}
+                                                    disabled={
+                                                        deletingTrainingId === run.id ||
+                                                        run.status === "queued" ||
+                                                        run.status === "running"
+                                                    }
+                                                    className="rounded-md border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-30"
+                                                >
+                                                    {deletingTrainingId === run.id
+                                                        ? "Deleting..."
+                                                        : "Delete"}
+                                                </button>
+
+                                            </div>
 
                                         </td>
 

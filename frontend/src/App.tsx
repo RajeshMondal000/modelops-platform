@@ -459,7 +459,13 @@ function App() {
   async function handleDelete(dataset: Dataset) {
 
     const confirmed = window.confirm(
-      `Delete "${dataset.filename}" permanently from this local runtime?`
+      [
+        `Delete "${dataset.filename}" permanently?`,
+        "",
+        "Deletion is allowed only when no preprocessing or training workflow depends on this dataset.",
+        "",
+        "Prepared train/test datasets should be removed through their parent preprocessing run.",
+      ].join("\n"),
     );
 
     if (!confirmed) return;

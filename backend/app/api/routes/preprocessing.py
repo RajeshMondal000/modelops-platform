@@ -31,6 +31,12 @@ from app.services.transform_service import (
 )
 from app.services.preprocessing_artifacts import PipelineArtifactError
 
+from app.services.lifecycle_service import (
+    LifecycleConflictError,
+    LifecycleUnavailableError,
+    delete_preprocessing_run_safely,
+)
+
 logger = logging.getLogger("modelops.preprocessing")
 
 router = APIRouter()
@@ -208,4 +214,58 @@ def apply_saved_pipeline(
         raise HTTPException(
             status_code=500,
             detail="Could not apply the saved preprocessing pipeline.",
+        ) from exc
+
+@router.delete("/runs/{run_id}")
+def delete_preprocessing_run(
+    run_id: str,
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+
+    run = db.get(
+        PreprocessingRun,
+        run_id,
+    )
+
+    if run is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Preprocessing run not found.",
+        )
+
+    try:
+
+        return delete_preprocessing_run_safely(
+            db=db,
+            run=run,
+        )
+
+    except LifecycleConflictError as exc:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except LifecycleUnavailableError as exc:
+
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+
+        db.rollback()
+
+        logger.exception(
+            "Could not delete preprocessing run %s",
+            run_id,
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Preprocessing-run deletion failed.",
         ) from exc
