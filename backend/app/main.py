@@ -19,7 +19,7 @@ from app.api.routes.inference import router as inference_router
 from app.api.routes.registry import router as registry_router
 
 from app.api.routes.preprocessing import router as preprocessing_router
-
+from app.api.routes.monitoring import router as monitoring_router
 
 logger = logging.getLogger("modelops.runtime")
 
@@ -126,6 +126,12 @@ app.include_router(
     inference_router,
     prefix="/api/v1/inference",
     tags=["Model Inference"],
+)
+
+app.include_router(
+    monitoring_router,
+    prefix="/api/v1/monitoring",
+    tags=["Model Monitoring"],
 )
 
 @app.get("/", include_in_schema=False)

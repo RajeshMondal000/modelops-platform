@@ -13,7 +13,15 @@ from app.models.training_run import TrainingRun
 
 from app.services.preprocessing_artifacts import sha256_file
 from app.services.storage import resolve_storage_key
+import mlflow.sklearn as mlflow_sklearn
 
+from app.models.dataset import Dataset
+
+from app.services.reference_service import (
+    PREDICTION_COLUMN,
+    build_reference_dataframe,
+    log_reference_dataframe_artifact,
+)
 
 logger = logging.getLogger("modelops.registry")
 
@@ -85,6 +93,7 @@ def serialize_model_version(version) -> dict:
 def register_training_run(
     training_run: TrainingRun,
     preprocessing_run: PreprocessingRun,
+    reference_dataset: Dataset,
     model_name: str,
     description: str | None = None,
 ) -> dict:
@@ -198,20 +207,38 @@ def register_training_run(
 
         with mlflow.start_run(
             experiment_id=experiment.experiment_id,
-            run_name=f"preprocessor-{training_run.id[:8]}",
+            run_name=f"model-artifacts-{training_run.id[:8]}",
         ) as artifact_run:
 
             artifact_run_id = artifact_run.info.run_id
 
             mlflow.set_tags({
-                "modelops.artifact_type": "fitted_preprocessor",
+                "modelops.artifact_type": "model_version_artifacts",
                 "modelops.training_run_id": training_run.id,
                 "modelops.preprocessing_run_id": preprocessing_run.id,
             })
 
+            # Store the exact fitted preprocessing pipeline.
             mlflow.log_artifact(
                 str(artifact_path),
                 artifact_path="preprocessing",
+            )
+
+            # Load the already-trained estimator.
+            estimator = mlflow_sklearn.load_model(
+                training_run.model_uri
+            )
+
+            # Build the reference distribution from the held-out test set.
+            reference_dataframe = build_reference_dataframe(
+                preprocessing_run=preprocessing_run,
+                reference_dataset=reference_dataset,
+                estimator=estimator,
+            )
+
+            # Store the baseline in the same MLflow artifact run.
+            reference_metadata = log_reference_dataframe_artifact(
+                reference_dataframe
             )
 
         preprocessor_uri = (
@@ -231,8 +258,28 @@ def register_training_run(
             "modelops.task_type": preprocessing_run.task_type,
             "modelops.target_column": preprocessing_run.target_column,
             "modelops.best_model": training_run.best_model_name or "",
+
             "modelops.preprocessor_artifact_uri": preprocessor_uri,
             "modelops.preprocessor_artifact_sha256": actual_sha256,
+
+            "modelops.reference_artifact_uri": (
+                reference_metadata["artifact_uri"]
+            ),
+
+            "modelops.reference_artifact_sha256": (
+                reference_metadata["sha256"]
+            ),
+
+            "modelops.reference_rows": str(
+                reference_metadata["rows"]
+            ),
+
+            "modelops.reference_dataset_id": reference_dataset.id,
+
+            "modelops.reference_dataset_role": "held_out_test_partition",
+
+            "modelops.reference_prediction_column": PREDICTION_COLUMN,
+
             "modelops.feature_count": str(
                 len(preprocessing_run.feature_columns)
             ),

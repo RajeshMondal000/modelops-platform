@@ -6,7 +6,6 @@ from fastapi import (
     HTTPException,
     status,
 )
-
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_runtime_auth
@@ -30,7 +29,7 @@ from app.services.registry_service import (
     register_training_run,
     set_model_alias,
 )
-
+from app.models.dataset import Dataset
 
 logger = logging.getLogger("modelops.registry.api")
 
@@ -69,11 +68,23 @@ def register_model(
             detail="The associated preprocessing run was not found.",
         )
 
+    reference_dataset = db.get(
+        Dataset,
+        preprocessing_run.test_dataset_id,
+    )
+
+    if reference_dataset is None:
+        raise HTTPException(
+            status_code=409,
+            detail="The held-out reference dataset is missing.",
+        )
+
     try:
 
         return register_training_run(
             training_run=training_run,
             preprocessing_run=preprocessing_run,
+            reference_dataset=reference_dataset,
             model_name=payload.name,
             description=payload.description,
         )

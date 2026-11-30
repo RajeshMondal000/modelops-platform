@@ -33,6 +33,7 @@ def initialize_database() -> None:
     from app.models.preprocessing_run import PreprocessingRun  # noqa: F401
     from app.models.training_run import TrainingRun  # noqa: F401
     from app.models.inference_batch import InferenceBatch  # noqa: F401
+    from app.models.monitoring_report import MonitoringReport  # noqa: F401
     
     Base.metadata.create_all(bind=engine)
 
