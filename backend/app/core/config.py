@@ -52,6 +52,12 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
+    remembered_device_ttl_seconds: int = Field(
+        default=2592000,
+        ge=3600,
+        le=31536000,
+    )
+
     @property
     def allowed_origins(self) -> list[str]:
         return [

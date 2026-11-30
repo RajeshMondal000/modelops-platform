@@ -1,5 +1,5 @@
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect, } from "react";
 
 import PreprocessingPanel from "./components/PreprocessingPanel";
 
@@ -7,6 +7,7 @@ import ApplyPipelinePanel from "./components/ApplyPipelinePanel";
 import ModelRegistryWorkspace from "./components/ModelRegistryWorkspace";
 import TrainingWorkspace from "./components/TrainingWorkspace";
 import MonitoringWorkspace from "./components/MonitoringWorkspace";
+
 
 import {
   pairWithLocalRuntime,
@@ -156,6 +157,118 @@ function App() {
 
 
   // ===================================
+  // AUTOMATIC RUNTIME RECONNECTION
+  // ===================================
+
+  useEffect(() => {
+
+    if (!hasSavedSession) {
+      return;
+    }
+
+    let active = true;
+    let checking = false;
+    let previouslyConnected = false;
+
+    async function checkRuntime() {
+
+      if (!active || checking) {
+        return;
+      }
+
+      checking = true;
+
+      try {
+
+        // authenticatedRuntimeFetch automatically refreshes
+        // credentials if the API has restarted or the access
+        // token has expired.
+        const info = await getRuntimeInfo();
+
+        if (!active) return;
+
+        setRuntime(info);
+        setStatus("connected");
+        setHasSavedSession(true);
+        setError(null);
+
+        // Load datasets only when a connection is first
+        // established or restored, not on every heartbeat.
+        if (!previouslyConnected) {
+
+          previouslyConnected = true;
+
+          const result = await listDatasets();
+
+          if (!active) return;
+
+          setDatasets(result.items);
+          setDatasetTotal(result.total);
+        }
+
+      } catch (err) {
+
+        if (!active) return;
+
+        previouslyConnected = false;
+
+        setRuntime(null);
+        setStatus("error");
+
+        setHasSavedSession(
+          hasSavedRuntimeSession(),
+        );
+
+        setError(
+          hasSavedRuntimeSession()
+            ? "The local runtime is temporarily unavailable. ModelOps will retry the connection automatically."
+            : getErrorMessage(err),
+        );
+
+      } finally {
+
+        checking = false;
+
+      }
+    }
+
+    // Try immediately on application startup.
+    void checkRuntime();
+
+    // Retry periodically while the browser remains open.
+    const timer = window.setInterval(
+      () => {
+        void checkRuntime();
+      },
+      10000,
+    );
+
+    // Retry immediately when network connectivity returns.
+    window.addEventListener(
+      "online",
+      checkRuntime,
+    );
+
+    return () => {
+
+      active = false;
+
+      window.clearInterval(timer);
+
+      window.removeEventListener(
+        "online",
+        checkRuntime,
+      );
+
+    };
+
+  }, [hasSavedSession]);
+
+
+
+
+
+  // ===================================
   // PAIR RUNTIME
   // ===================================
 
@@ -230,7 +343,7 @@ function App() {
       setDatasets([]);
       setDatasetTotal(0);
       setSelectedPreview(null);
-      setHasSavedSession(false);
+      setHasSavedSession(hasSavedRuntimeSession());
       setSelectedProfile(null);
       setPreprocessingDataset(null);
       setApplyingDataset(null);
@@ -568,14 +681,16 @@ function App() {
                 disabled={status === "connecting"}
                 className="mt-3 w-full rounded-lg border border-white/10 px-5 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
               >
-                Restore Saved Session
+                Reconnect Remembered Device
               </button>
 
             )}
 
             <p className="mt-5 text-xs leading-6 text-slate-500">
-              Your browser may ask permission to access
-              local network services. Allow the connection.
+              Pair your browser with the local runtime once.
+              After pairing, ModelOps will remember this device
+              and reconnect automatically after browser reloads
+              or local runtime restarts.
             </p>
 
           </section>

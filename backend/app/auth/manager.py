@@ -76,6 +76,7 @@ class RuntimeAuthManager:
     def runtime_id(self) -> str | None:
         return self._runtime_id
 
+    
     def create_session(self, pairing_code: str) -> str:
         """
         Validate a one-time pairing code and issue a bearer token.
@@ -108,7 +109,7 @@ class RuntimeAuthManager:
                 or now > self._pairing_expires_at
             ):
                 raise RuntimeAuthError(
-                    "Pairing code expired. Restart the local runtime to generate a new code.",
+                    "Pairing code expired. Generate a new code from the local runtime.",
                     410,
                 )
 
@@ -135,22 +136,14 @@ class RuntimeAuthManager:
                     401,
                 )
 
-            # Generate a cryptographically secure session token.
-            token = secrets.token_urlsafe(32)
-
-            token_hash = self._hash(token)
-
-            self._sessions[token_hash] = (
-                now + self.session_ttl
-            )
-
-            # Pairing code is one-time only.
+            # Consume the pairing code exactly once.
             self._pairing_code_hash = None
             self._pairing_expires_at = 0.0
 
             self._failed_attempts = 0
 
-            return token
+            return self.create_access_session()
+
 
     def get_session_ttl(self, token: str) -> int | None:
 
@@ -181,8 +174,40 @@ class RuntimeAuthManager:
     def stop(self) -> None:
 
         with self._lock:
+
             self._pairing_code_hash = None
             self._pairing_expires_at = 0.0
+
             self._sessions.clear()
+
+            self._runtime_id = None
+
+    
+    def create_access_session(self) -> str:
+        """
+        Issue a fresh short-lived access token.
+
+        This is used by both initial pairing and remembered-device
+        refresh operations.
+        """
+
+        with self._lock:
+
+            if self._runtime_id is None:
+                raise RuntimeAuthError(
+                    "Runtime has not been initialized.",
+                    503,
+                )
+
+            token = secrets.token_urlsafe(32)
+
+            token_hash = self._hash(token)
+
+            self._sessions[token_hash] = (
+                time.monotonic() + self.session_ttl
+            )
+
+            return token
+
 
 

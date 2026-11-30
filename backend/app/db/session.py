@@ -34,8 +34,13 @@ def initialize_database() -> None:
     from app.models.training_run import TrainingRun  # noqa: F401
     from app.models.inference_batch import InferenceBatch  # noqa: F401
     from app.models.monitoring_report import MonitoringReport  # noqa: F401
-    
+    from app.models.runtime_device import (  # noqa: F401
+        RuntimeDevice,
+        RuntimeRefreshToken,
+    )
+
     Base.metadata.create_all(bind=engine)
+
 
 
 def get_db() -> Generator[Session, None, None]:

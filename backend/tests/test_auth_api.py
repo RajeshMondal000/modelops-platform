@@ -1,3 +1,4 @@
+from app.auth.dependencies import auth_manager
 
 def pair_runtime(client, pairing_code, origin):
     return client.post(
@@ -125,7 +126,12 @@ def test_complete_authentication_lifecycle(
     # Disconnect and revoke the session.
     disconnect_response = client.post(
         "/api/v1/auth/disconnect",
-        headers=headers,
+        json={
+            "refresh_token": pair_data["refresh_token"],
+        },
+        headers=headers | {
+            "Origin": allowed_origin,
+        },
     )
 
     assert disconnect_response.status_code == 200
@@ -181,3 +187,181 @@ def test_invalid_bearer_token_is_rejected(runtime_client):
     )
 
     assert response.status_code == 401
+
+def test_refresh_token_survives_runtime_restart(
+    runtime_client,
+    allowed_origin,
+):
+
+    client, pairing_code = runtime_client
+
+    pair_response = pair_runtime(
+        client,
+        pairing_code,
+        allowed_origin,
+    )
+
+    assert pair_response.status_code == 200
+
+    pair_data = pair_response.json()
+
+    old_runtime_id = pair_data["runtime_id"]
+    old_access_token = pair_data["access_token"]
+    refresh_token = pair_data["refresh_token"]
+
+    # Simulate a FastAPI process restart.
+    # Existing access sessions are cleared, but DB credentials survive.
+    auth_manager.start()
+
+    old_access_response = client.get(
+        "/api/v1/runtime/info",
+        headers={
+            "Authorization": f"Bearer {old_access_token}",
+        },
+    )
+
+    assert old_access_response.status_code == 401
+
+    refresh_response = client.post(
+        "/api/v1/auth/refresh",
+        json={
+            "refresh_token": refresh_token,
+        },
+        headers={
+            "Origin": allowed_origin,
+        },
+    )
+
+    assert refresh_response.status_code == 200
+
+    refresh_data = refresh_response.json()
+
+    assert refresh_data["access_token"]
+    assert refresh_data["refresh_token"]
+    assert refresh_data["runtime_id"] != old_runtime_id
+
+    # The refreshed access token must authenticate against
+    # the new runtime process.
+    info_response = client.get(
+        "/api/v1/runtime/info",
+        headers={
+            "Authorization": (
+                f"Bearer {refresh_data['access_token']}"
+            ),
+        },
+    )
+
+    assert info_response.status_code == 200
+
+
+def test_refresh_token_rotation_and_replay_revocation(
+    runtime_client,
+    allowed_origin,
+):
+
+    client, pairing_code = runtime_client
+
+    pair_response = pair_runtime(
+        client,
+        pairing_code,
+        allowed_origin,
+    )
+
+    pair_data = pair_response.json()
+
+    original_refresh_token = pair_data["refresh_token"]
+
+    first_refresh = client.post(
+        "/api/v1/auth/refresh",
+        json={
+            "refresh_token": original_refresh_token,
+        },
+        headers={
+            "Origin": allowed_origin,
+        },
+    )
+
+    assert first_refresh.status_code == 200
+
+    first_data = first_refresh.json()
+
+    rotated_token = first_data["refresh_token"]
+
+    assert rotated_token != original_refresh_token
+
+    # Replaying an already-consumed credential must revoke
+    # the associated remembered device.
+    replay_response = client.post(
+        "/api/v1/auth/refresh",
+        json={
+            "refresh_token": original_refresh_token,
+        },
+        headers={
+            "Origin": allowed_origin,
+        },
+    )
+
+    assert replay_response.status_code == 401
+    assert "reuse detected" in replay_response.json()["detail"]
+
+    # The newly issued credential must now also be rejected.
+    next_refresh = client.post(
+        "/api/v1/auth/refresh",
+        json={
+            "refresh_token": rotated_token,
+        },
+        headers={
+            "Origin": allowed_origin,
+        },
+    )
+
+    assert next_refresh.status_code == 401
+
+
+def test_disconnect_revokes_remembered_device(
+    runtime_client,
+    allowed_origin,
+):
+
+    client, pairing_code = runtime_client
+
+    pair_response = pair_runtime(
+        client,
+        pairing_code,
+        allowed_origin,
+    )
+
+    pair_data = pair_response.json()
+
+    token = pair_data["access_token"]
+    refresh_token = pair_data["refresh_token"]
+
+    disconnect_response = client.post(
+        "/api/v1/auth/disconnect",
+        json={
+            "refresh_token": refresh_token,
+        },
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Origin": allowed_origin,
+        },
+    )
+
+    assert disconnect_response.status_code == 200
+
+    result = disconnect_response.json()
+
+    assert result["success"] is True
+    assert result["device_revoked"] is True
+
+    refresh_response = client.post(
+        "/api/v1/auth/refresh",
+        json={
+            "refresh_token": refresh_token,
+        },
+        headers={
+            "Origin": allowed_origin,
+        },
+    )
+
+    assert refresh_response.status_code == 401
