@@ -353,7 +353,7 @@ def test_saved_pipeline_transforms_a_new_dataset(
     artifact = run["config"]["preprocessor_artifact"]
 
     assert artifact["format"] == "joblib"
-    assert artifact["artifact_version"] == 1
+    assert artifact["artifact_version"] == 2
     assert len(artifact["sha256"]) == 64
 
     storage = tmp_path / "datasets"

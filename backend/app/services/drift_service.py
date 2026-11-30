@@ -3,32 +3,34 @@ import logging
 import re
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, cast
 from uuid import uuid4
 
 import mlflow
+import numpy as np
 import pandas as pd
 
+from evidently import Report
+from evidently.presets import DataDriftPreset
 from mlflow import MlflowClient
 from mlflow.artifacts import download_artifacts
 from mlflow.exceptions import MlflowException
 from mlflow.sklearn import load_model as load_sklearn_model
-
 from sqlalchemy import delete, desc, func, select
 from sqlalchemy.orm import Session
 
-from evidently import Report
-from evidently.presets import DataDriftPreset
-from pathlib import Path
 from app.core.config import settings
-
 from app.models.dataset import Dataset
 from app.models.inference_batch import InferenceBatch
 from app.models.monitoring_report import MonitoringReport
 from app.models.preprocessing_run import PreprocessingRun
 from app.models.training_run import TrainingRun
-
-from app.services.preprocessing_artifacts import sha256_file
-
+from app.services.preprocessing_artifacts import (
+    PipelineArtifactError,
+    load_preprocessor_artifact,
+    sha256_file,
+)
 from app.services.reference_service import (
     PREDICTION_COLUMN,
     ReferenceDataError,
@@ -52,6 +54,11 @@ SHA256_PATTERN = re.compile(
     r"^[a-f0-9]{64}$"
 )
 
+PREPROCESSOR_URI_PATTERN = re.compile(
+    r"^runs:/[a-f0-9]{32}/preprocessing/"
+    r"[a-f0-9-]{36}\.joblib$"
+)
+
 PSI_THRESHOLD = 0.1
 
 DRIFT_SHARE_THRESHOLD = 0.5
@@ -61,6 +68,23 @@ MIN_DRIFT_ROWS = 30
 MAX_CURRENT_ROWS = 5000
 
 MAX_MONITORING_BATCHES = 100
+
+
+# ---------------------------------------------
+# TYPE-AWARE DRIFT CONFIGURATION
+# ---------------------------------------------
+
+# Numeric features with integer values and at most this many
+# combined unique values are treated as discrete/count features.
+MAX_DISCRETE_NUMERIC_CATEGORIES = 20
+
+# Tolerance for identifying integer-valued features after
+# reversing the saved preprocessing scaler.
+INTEGER_TOLERANCE = 1e-6
+
+# Additive smoothing for categorical PSI.
+# Prevents zero-frequency categories from producing infinite PSI.
+PSI_SMOOTHING_ALPHA = 0.5
 
 
 # ---------------------------------------------
@@ -81,6 +105,470 @@ class MonitoringConflictError(MonitoringError):
 
 class MonitoringUnavailableError(MonitoringError):
     pass
+
+
+# ---------------------------------------------
+# PREPROCESSOR & FEATURE RESTORATION
+# ---------------------------------------------
+
+def load_monitoring_preprocessor(model_version) -> dict:
+    """
+    Load the exact preprocessing artifact associated with a model version.
+
+    Verifies its checksum and runtime compatibility before loading.
+    """
+
+    tags = dict(model_version.tags or {})
+
+    artifact_uri = tags.get(
+        "modelops.preprocessor_artifact_uri"
+    )
+
+    expected_sha256 = tags.get(
+        "modelops.preprocessor_artifact_sha256"
+    )
+
+    if (
+        not artifact_uri
+        or not PREPROCESSOR_URI_PATTERN.fullmatch(artifact_uri)
+    ):
+        raise MonitoringConflictError(
+            "The registered model has an invalid preprocessing artifact URI."
+        )
+
+    if (
+        not expected_sha256
+        or not SHA256_PATTERN.fullmatch(expected_sha256)
+    ):
+        raise MonitoringConflictError(
+            "The preprocessing artifact checksum metadata is invalid."
+        )
+
+    try:
+
+        local_path = download_artifacts(
+            artifact_uri=artifact_uri
+        )
+
+        return load_preprocessor_artifact(
+            path=Path(local_path),
+            expected_sha256=expected_sha256,
+        )
+
+    except PipelineArtifactError as exc:
+
+        raise MonitoringConflictError(
+            f"The saved preprocessing artifact is invalid: {exc}"
+        ) from exc
+
+    except Exception as exc:
+
+        logger.exception(
+            "Could not load the monitoring preprocessing artifact."
+        )
+
+        raise MonitoringUnavailableError(
+            "Could not load the saved preprocessing artifact from MLflow."
+        ) from exc
+
+
+def restore_numeric_features(
+    dataframe: pd.DataFrame,
+    preprocessing_artifact: dict,
+) -> pd.DataFrame:
+    """
+    Reverse the numerical scaler transformation.
+
+    This operates on a copy and does not modify the original
+    monitoring reference or inference dataframe.
+    """
+
+    numeric_columns = preprocessing_artifact.get(
+        "numeric_columns",
+        [],
+    )
+
+    if not numeric_columns:
+        return dataframe.copy()
+
+    missing_columns = [
+        column
+        for column in numeric_columns
+        if column not in dataframe.columns
+    ]
+
+    if missing_columns:
+        raise MonitoringConflictError(
+            "The transformed monitoring data does not contain "
+            f"the expected numerical columns: {missing_columns}"
+        )
+
+    preprocessor = preprocessing_artifact.get(
+        "preprocessor"
+    )
+
+    if preprocessor is None:
+        raise MonitoringConflictError(
+            "The saved preprocessing artifact contains no preprocessor."
+        )
+
+    numeric_pipeline = (
+        preprocessor.named_transformers_.get("numeric")
+    )
+
+    if numeric_pipeline is None or isinstance(
+        numeric_pipeline,
+        str,
+    ):
+        raise MonitoringConflictError(
+            "The saved preprocessing artifact has no numerical pipeline."
+        )
+
+    scaler = numeric_pipeline.named_steps.get(
+        "scaler"
+    )
+
+    result = dataframe.copy()
+
+    numeric_values = result[
+        numeric_columns
+    ].to_numpy(dtype="float64")
+
+    # Reverse StandardScaler, MinMaxScaler, RobustScaler, etc.
+    if scaler is not None and scaler != "passthrough":
+
+        if not hasattr(scaler, "inverse_transform"):
+            raise MonitoringConflictError(
+                "The saved numerical scaler does not support inverse_transform."
+            )
+
+        numeric_values = scaler.inverse_transform(
+            numeric_values
+        )
+
+    if not np.isfinite(numeric_values).all():
+        raise MonitoringConflictError(
+            "Restored numerical monitoring features contain "
+            "non-finite values."
+        )
+
+    result.loc[:, numeric_columns] = numeric_values
+
+    return result
+
+
+def identify_discrete_numeric_columns(
+    reference_dataframe: pd.DataFrame,
+    current_dataframe: pd.DataFrame,
+    numeric_columns: list[str],
+) -> list[str]:
+    """
+    Identify low-cardinality, integer-valued numerical features.
+
+    These features are treated as categorical distributions during
+    drift analysis rather than as continuous measurements.
+    """
+
+    discrete_columns = []
+
+    for column in numeric_columns:
+
+        reference_values = pd.to_numeric(
+            reference_dataframe[column],
+            errors="coerce",
+        ).dropna().to_numpy(dtype="float64")
+
+        current_values = pd.to_numeric(
+            current_dataframe[column],
+            errors="coerce",
+        ).dropna().to_numpy(dtype="float64")
+
+        if (
+            len(reference_values) == 0
+            or len(current_values) == 0
+        ):
+            continue
+
+        combined_values = np.concatenate([
+            reference_values,
+            current_values,
+        ])
+
+        rounded_values = np.rint(
+            combined_values
+        )
+
+        integer_valued = np.all(
+            np.abs(combined_values - rounded_values)
+            <= INTEGER_TOLERANCE
+        )
+
+        if not integer_valued:
+            continue
+
+        unique_count = len(
+            np.unique(rounded_values)
+        )
+
+        if unique_count <= MAX_DISCRETE_NUMERIC_CATEGORIES:
+            discrete_columns.append(column)
+
+    return discrete_columns
+
+
+def smoothed_categorical_psi(
+    reference_data: pd.Series,
+    current_data: pd.Series,
+    _column_type,
+    threshold: float,
+) -> tuple[float, bool]:
+    """
+    Calculate categorical PSI with additive smoothing.
+
+    Supports numerical-looking categorical values such as:
+    SibSp = 0, 1, 2, 3 ...
+    Parch = 0, 1, 2, 3 ...
+
+    Additive smoothing prevents infinite PSI when a category
+    is present in one dataset but absent in the other.
+    """
+
+    reference_values = pd.to_numeric(
+        pd.Series(reference_data),
+        errors="coerce",
+    ).dropna().to_numpy(dtype="float64")
+
+    current_values = pd.to_numeric(
+        pd.Series(current_data),
+        errors="coerce",
+    ).dropna().to_numpy(dtype="float64")
+
+    if (
+        len(reference_values) == 0
+        or len(current_values) == 0
+    ):
+        return 0.0, False
+
+    reference_rounded = np.rint(reference_values)
+    current_rounded = np.rint(current_values)
+
+    reference_is_integer = np.all(
+        np.abs(reference_values - reference_rounded)
+        <= INTEGER_TOLERANCE
+    )
+
+    current_is_integer = np.all(
+        np.abs(current_values - current_rounded)
+        <= INTEGER_TOLERANCE
+    )
+
+    if not reference_is_integer or not current_is_integer:
+        raise ValueError(
+            "Smoothed categorical PSI received non-integer values."
+        )
+
+    reference_values = reference_rounded.astype("int64")
+    current_values = current_rounded.astype("int64")
+
+    # Include categories present in either dataset.
+    categories = np.union1d(
+        reference_values,
+        current_values,
+    )
+
+    category_count = len(categories)
+
+    if category_count == 0:
+        return 0.0, False
+
+    reference_counts = np.array([
+        np.sum(reference_values == category)
+        for category in categories
+    ], dtype="float64")
+
+    current_counts = np.array([
+        np.sum(current_values == category)
+        for category in categories
+    ], dtype="float64")
+
+    alpha = PSI_SMOOTHING_ALPHA
+
+    # Additive smoothing:
+    # P(category) = (count + alpha) / (total + alpha * K)
+    reference_distribution = (
+        reference_counts + alpha
+    ) / (
+        len(reference_values) + alpha * category_count
+    )
+
+    current_distribution = (
+        current_counts + alpha
+    ) / (
+        len(current_values) + alpha * category_count
+    )
+
+    psi_score = np.sum(
+        (
+            current_distribution
+            - reference_distribution
+        )
+        * np.log(
+            current_distribution
+            / reference_distribution
+        )
+    )
+
+    psi_score = float(psi_score)
+
+    return psi_score, psi_score > float(threshold)
+
+def apply_discrete_psi_results(
+    report_data: dict,
+    reference_dataframe: pd.DataFrame,
+    current_dataframe: pd.DataFrame,
+    discrete_columns: list[str],
+) -> dict:
+    """
+    Replace Evidently's PSI results for discrete numerical features
+    with our independently calculated, smoothed categorical PSI.
+
+    Also recalculate the overall drifted-column count and share.
+    """
+
+    metrics = report_data.get("metrics", [])
+
+    # Calculate our custom PSI for discrete features.
+    custom_scores = {}
+
+    for column in discrete_columns:
+
+        score, _ = smoothed_categorical_psi(
+            reference_data=reference_dataframe[column],
+            current_data=current_dataframe[column],
+            _column_type=None,
+            threshold=PSI_THRESHOLD,
+        )
+
+        custom_scores[column] = float(score)
+
+    # Replace the corresponding Evidently metric values.
+    updated_columns = set()
+
+    for metric in metrics:
+
+        metric_name = str(
+            metric.get("metric_name", "")
+        )
+
+        config = metric.get(
+            "config",
+            {},
+        )
+
+        column = config.get("column")
+
+        if (
+            "ValueDrift" not in metric_name
+            or column not in custom_scores
+        ):
+            continue
+
+        score = custom_scores[column]
+
+        threshold = float(
+            config.get("threshold")
+            or PSI_THRESHOLD
+        )
+
+        metric["value"] = score
+
+        config["method"] = "smoothed_categorical_psi"
+
+        metric["metric_name"] = (
+            f"ValueDrift(column={column},"
+            f"method=smoothed_categorical_psi,"
+            f"threshold={threshold})"
+        )
+
+        updated_columns.add(column)
+
+    if updated_columns != set(discrete_columns):
+        raise MonitoringUnavailableError(
+            "Could not update all discrete-feature drift metrics. "
+            f"Expected {discrete_columns}, updated {sorted(updated_columns)}."
+        )
+
+    # ---------------------------------------------
+    # Recalculate overall drift summary
+    # ---------------------------------------------
+
+    total_columns = 0
+    drifted_columns_count = 0
+
+    for metric in metrics:
+
+        metric_name = str(
+            metric.get("metric_name", "")
+        )
+
+        if "ValueDrift" not in metric_name:
+            continue
+
+        config = metric.get(
+            "config",
+            {},
+        )
+
+        score = metric.get("value")
+
+        if score is None:
+            continue
+
+        threshold = float(
+            config.get("threshold")
+            or PSI_THRESHOLD
+        )
+
+        total_columns += 1
+
+        if float(score) > threshold:
+            drifted_columns_count += 1
+
+    if total_columns == 0:
+        raise MonitoringUnavailableError(
+            "No per-column drift metrics were found in the Evidently report."
+        )
+
+    drift_share = (
+        drifted_columns_count / total_columns
+    )
+
+    # Update Evidently's overall DriftedColumnsCount metric.
+    overall_metric_found = False
+
+    for metric in metrics:
+
+        metric_name = str(
+            metric.get("metric_name", "")
+        )
+
+        if "DriftedColumnsCount" not in metric_name:
+            continue
+
+        metric["value"] = {
+            "count": float(drifted_columns_count),
+            "share": float(drift_share),
+        }
+
+        overall_metric_found = True
+        break
+
+    if not overall_metric_found:
+        raise MonitoringUnavailableError(
+            "Evidently did not return its overall drift summary metric."
+        )
+
+    return report_data
 
 
 # ---------------------------------------------
@@ -408,7 +896,12 @@ def load_reference_dataframe(
 
 def extract_drift_summary(
     report_data: dict,
+    discrete_numeric_columns: list[str] | None = None,
 ) -> dict:
+
+    discrete_columns = set(
+        discrete_numeric_columns or []
+    )
 
     column_results = {}
 
@@ -467,10 +960,13 @@ def extract_drift_summary(
                 or PSI_THRESHOLD
             )
 
-            method = str(
-                config.get("method")
-                or "psi"
-            )
+            if column in discrete_columns:
+                method = "smoothed_categorical_psi"
+            else:
+                method = str(
+                    config.get("method")
+                    or "psi"
+                )
 
             # This service explicitly configures PSI, a distance
             # measure: larger PSI values indicate more distribution shift.
@@ -733,6 +1229,73 @@ def create_drift_analysis(
         reference_dataframe.columns.tolist()
     ]
 
+    # ---------------------------------------------
+    # 1. Load the exact saved preprocessing pipeline
+    # ---------------------------------------------
+
+    preprocessing_artifact = load_monitoring_preprocessor(
+        model_version
+    )
+
+    numeric_columns = preprocessing_artifact.get(
+        "numeric_columns",
+        [],
+    )
+
+    # ---------------------------------------------
+    # 2. Restore original numerical values
+    # ---------------------------------------------
+
+    drift_reference_dataframe = restore_numeric_features(
+        dataframe=reference_dataframe,
+        preprocessing_artifact=preprocessing_artifact,
+    )
+
+    drift_current_dataframe = restore_numeric_features(
+        dataframe=current_dataframe,
+        preprocessing_artifact=preprocessing_artifact,
+    )
+
+    # ---------------------------------------------
+    # 3. Identify discrete numerical features
+    # ---------------------------------------------
+
+    discrete_numeric_columns = identify_discrete_numeric_columns(
+        reference_dataframe=drift_reference_dataframe,
+        current_dataframe=drift_current_dataframe,
+        numeric_columns=numeric_columns,
+    )
+
+    logger.info(
+        "Discrete numerical features for drift analysis: %s",
+        discrete_numeric_columns,
+    )
+
+    # Convert identified count features to categorical labels.
+    # The custom PSI callback will process their integer values.
+    for column in discrete_numeric_columns:
+
+        drift_reference_dataframe[column] = (
+            np.rint(
+                drift_reference_dataframe[column].astype("float64")
+            )
+            .astype("int64")
+            .astype(str)
+        )
+
+        drift_current_dataframe[column] = (
+            np.rint(
+                drift_current_dataframe[column].astype("float64")
+            )
+            .astype("int64")
+            .astype(str)
+        )
+
+
+    # ---------------------------------------------
+    # 5. Run Evidently
+    # ---------------------------------------------
+
     try:
 
         report = Report(
@@ -747,8 +1310,8 @@ def create_drift_analysis(
         )
 
         snapshot = report.run(
-            current_data=current_dataframe,
-            reference_data=reference_dataframe,
+            current_data=drift_current_dataframe,
+            reference_data=drift_reference_dataframe,
         )
 
         # JSON conversion also normalizes NumPy scalar types.
@@ -756,8 +1319,37 @@ def create_drift_analysis(
             snapshot.json()
         )
 
+        # Make the custom method explicit in the saved report metadata.
+        for metric in report_data.get("metrics", []):
+
+            config = metric.get("config", {})
+
+            column = config.get("column")
+
+            if column in discrete_numeric_columns:
+
+                config["method"] = (
+                    "smoothed_categorical_psi"
+                )
+
+                metric["metric_name"] = (
+                    f"ValueDrift(column={column},"
+                    f"method=smoothed_categorical_psi,"
+                    f"threshold={PSI_THRESHOLD})"
+                )
+
+        # Replace PSI results for discrete numerical features
+        # using smoothed categorical PSI.
+        report_data = apply_discrete_psi_results(
+            report_data=report_data,
+            reference_dataframe=drift_reference_dataframe,
+            current_dataframe=drift_current_dataframe,
+            discrete_columns=discrete_numeric_columns,
+        )
+
         summary = extract_drift_summary(
-            report_data
+            report_data,
+            discrete_numeric_columns=discrete_numeric_columns,
         )
 
     except MonitoringError:
