@@ -476,35 +476,26 @@ export async function disconnectRuntime(): Promise<void> {
         })
         : undefined;
 
-    try {
+    const response = await authenticatedRuntimeFetch(
+        "/api/v1/auth/disconnect",
+        {
+            method: "POST",
 
-        const response = await authenticatedRuntimeFetch(
-            "/api/v1/auth/disconnect",
-            {
-                method: "POST",
-
-                headers: {
-                    Accept: "application/json",
-                    ...(responseBody
-                        ? {
-                            "Content-Type": "application/json",
-                        }
-                        : {}),
-                },
-
-                body: responseBody,
+            headers: {
+                Accept: "application/json",
+                ...(responseBody
+                    ? {
+                        "Content-Type": "application/json",
+                    }
+                    : {}),
             },
-        );
 
-        await response.json();
+            body: responseBody,
+        },
+    );
 
-        clearSavedCredentials();
+    await response.json();
 
-    } catch (error) {
-
-        // Do not silently discard the remembered credential when
-        // the backend is unavailable. The user can retry disconnect.
-        throw error;
-
-    }
+    // Only discard the remembered credential after the backend confirms disconnect.
+    clearSavedCredentials();
 }
