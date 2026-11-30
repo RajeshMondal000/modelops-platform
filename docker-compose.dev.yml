@@ -1,0 +1,51 @@
+services:
+
+  # ======================================
+  # FASTAPI DEVELOPMENT WATCH
+  # ======================================
+
+  api:
+    develop:
+      watch:
+
+        # Synchronize Python source and restart FastAPI.
+        - action: sync+restart
+          path: ./backend/app
+          target: /app/app
+          initial_sync: true
+          ignore:
+            - __pycache__/
+            - "*.pyc"
+
+        # Rebuild the image when dependencies change.
+        - action: rebuild
+          path: ./backend/requirements.txt
+
+        # Rebuild when the Dockerfile changes.
+        - action: rebuild
+          path: ./backend/Dockerfile
+
+  # ======================================
+  # CELERY WORKER DEVELOPMENT WATCH
+  # ======================================
+
+  worker:
+    develop:
+      watch:
+
+        # Synchronize Python source and restart Celery.
+        - action: sync+restart
+          path: ./backend/app
+          target: /app/app
+          initial_sync: true
+          ignore:
+            - __pycache__/
+            - "*.pyc"
+
+        # Rebuild the worker image when dependencies change.
+        - action: rebuild
+          path: ./backend/requirements.txt
+
+        # Rebuild when the Dockerfile changes.
+        - action: rebuild
+          path: ./backend/Dockerfile
