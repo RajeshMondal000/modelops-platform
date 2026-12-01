@@ -621,3 +621,50 @@ def test_failed_deployment_can_be_stopped_and_deleted(
 
     assert deleted.status_code == 200
     assert deleted.json()["success"] is True
+
+from app.services.deployment_runtime import (
+    DeploymentRuntimeBusyError,
+    deployment_runtime,
+)
+
+
+def test_concurrent_start_does_not_mark_deployment_failed(
+    runtime_client,
+    allowed_origin,
+    monkeypatch,
+):
+    client, pairing_code = runtime_client
+    headers = authenticate(client, pairing_code, allowed_origin)
+
+    mock_mlflow(monkeypatch)
+
+    created = create_deployment(client, headers)
+    assert created.status_code == 201
+
+    deployment_id = created.json()["id"]
+
+    def raise_busy(**kwargs):
+        raise DeploymentRuntimeBusyError(
+            "This deployment is already being activated."
+        )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "activate",
+        raise_busy,
+    )
+
+    response = client.post(
+        f"/api/v1/deployments/{deployment_id}/start",
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+
+    details = client.get(
+        f"/api/v1/deployments/{deployment_id}",
+        headers=headers,
+    )
+
+    assert details.status_code == 200
+    assert details.json()["status"] == "starting"

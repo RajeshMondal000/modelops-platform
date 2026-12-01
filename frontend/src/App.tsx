@@ -7,8 +7,7 @@ import ApplyPipelinePanel from "./components/ApplyPipelinePanel";
 import ModelRegistryWorkspace from "./components/ModelRegistryWorkspace";
 import TrainingWorkspace from "./components/TrainingWorkspace";
 import MonitoringWorkspace from "./components/MonitoringWorkspace";
-
-
+import DeploymentsWorkspace from "./components/DeploymentsWorkspace";
 import {
   pairWithLocalRuntime,
   restoreRuntimeSession,
@@ -1522,6 +1521,14 @@ function App() {
             <div className="border-t border-white/10 pt-8">
 
               <ModelRegistryWorkspace />
+
+            </div>
+
+            {/* MODEL DEPLOYMENT MANAGEMENT */}
+
+            <div className="border-t border-white/10 pt-8">
+
+              <DeploymentsWorkspace />
 
             </div>
 

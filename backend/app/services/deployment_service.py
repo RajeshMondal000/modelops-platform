@@ -449,9 +449,8 @@ def start_deployment(
         raise DeploymentConflictError(str(exc)) from exc
 
     except DeploymentRuntimeBusyError as exc:
-
-        _mark_deployment_failed(db, deployment, str(exc))
-
+        # Another request is already activating this deployment.
+        # Do not overwrite its "starting" state with "failed".
         raise DeploymentConflictError(str(exc)) from exc
 
     except InferenceNotFoundError as exc:
