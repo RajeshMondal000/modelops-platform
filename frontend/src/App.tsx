@@ -1,5 +1,4 @@
-
-import { useRef, useState, useEffect, } from "react";
+import { useRef, useState, useEffect } from "react";
 
 import PreprocessingPanel from "./components/PreprocessingPanel";
 
@@ -28,6 +27,17 @@ import {
   type DatasetPreview,
   type DatasetProfile,
 } from "./services/datasets";
+
+import OverviewWorkspace from "./components/OverviewWorkspace";
+import DatasetLineageWorkspace from "./components/DatasetLineageWorkspace";
+
+import WorkspaceNavigation, {
+  MobileWorkspaceNavigation,
+} from "./components/WorkspaceNavigation";
+import {
+  WORKSPACE_META,
+  type WorkspaceView,
+} from "./components/workspaceNavgroupMeta";
 
 function formatBytes(bytes: number): string {
 
@@ -73,6 +83,9 @@ function App() {
 
   const [hasSavedSession, setHasSavedSession] =
     useState(hasSavedRuntimeSession);
+
+  const [activeView, setActiveView] =
+    useState<WorkspaceView>("overview");
 
   // -----------------------------------
   // DATASETS
@@ -264,9 +277,6 @@ function App() {
   }, [hasSavedSession]);
 
 
-
-
-
   // ===================================
   // PAIR RUNTIME
   // ===================================
@@ -346,6 +356,7 @@ function App() {
       setSelectedProfile(null);
       setPreprocessingDataset(null);
       setApplyingDataset(null);
+      setActiveView("overview");
 
     }
   }
@@ -450,7 +461,6 @@ function App() {
   }
 
 
-
   // ===================================
   // DELETE DATASET
   // ===================================
@@ -526,68 +536,100 @@ function App() {
 
 
   return (
-
     <main className="min-h-screen bg-[#080b12] text-slate-100">
+      {status === "connected" && runtime && (
+        <WorkspaceNavigation
+          activeView={activeView}
+          onNavigate={setActiveView}
+          runtimeLabel={`${runtime.service} · v${runtime.version}`}
+        />
+      )}
 
-      <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+      <div
+        className={
+          status === "connected" && runtime
+            ? "w-full px-5 py-8 sm:px-8 lg:ml-64 lg:w-[calc(100%-16rem)]"
+            : "mx-auto max-w-7xl px-5 py-8 sm:px-8"
+        }
+      >
 
         {/* HEADER */}
 
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] pb-6">
+          <div className="min-w-0">
+            {status === "connected" && runtime ? (
+              <>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-400">
+                  MODELOPS / WORKSPACE
+                </p>
 
-          <div>
+                <h1 className="mt-1 text-2xl font-bold tracking-tight text-white">
+                  {WORKSPACE_META[activeView].title}
+                </h1>
 
-            <h1 className="text-2xl font-bold tracking-tight">
-              Model<span className="text-indigo-400">Ops</span>
-            </h1>
+                <p className="mt-1 text-sm text-slate-500">
+                  {WORKSPACE_META[activeView].description}
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="text-2xl font-bold tracking-tight">
+                  Model<span className="text-indigo-400">Ops</span>
+                </h1>
 
-            <p className="mt-1 text-sm text-slate-500">
-              Machine Learning Lifecycle Platform
-            </p>
-
+                <p className="mt-1 text-sm text-slate-500">
+                  Machine Learning Lifecycle Platform
+                </p>
+              </>
+            )}
           </div>
 
-
           <div className="flex items-center gap-4">
-
             <span className={`text-sm font-medium ${statusStyles[status]}`}>
               ● {statusLabels[status]}
             </span>
 
             {status === "connected" && (
-
               <button
                 onClick={handleDisconnect}
                 className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 transition hover:bg-white/5"
               >
                 Disconnect
               </button>
-
             )}
-
           </div>
-
         </header>
+
+        {status === "connected" && runtime && (
+          <MobileWorkspaceNavigation
+            activeView={activeView}
+            onNavigate={setActiveView}
+          />
+        )}
 
 
         {/* INTRODUCTION */}
 
-        <section className="py-12">
+        {!(status === "connected" && runtime) && (
+          <section className="py-12">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">
+              LOCAL-FIRST ML PLATFORM
+            </p>
 
-          <p className="text-sm font-medium uppercase tracking-[0.2em] text-indigo-400">
-            Local ML Workspace
-          </p>
+            <h2 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+              Your machine learning lifecycle,
+              <span className="text-indigo-300">
+                {" "}connected.
+              </span>
+            </h2>
 
-          <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-            Manage your machine learning datasets.
-          </h2>
-
-          <p className="mt-4 max-w-2xl leading-7 text-slate-400">
-            Upload datasets, inspect metadata, preview records
-            and manage your local data workspace.
-          </p>
-
-        </section>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-400 sm:text-base">
+              Connect your local ModelOps runtime to manage datasets,
+              preprocessing, model training, registration, deployment
+              and monitoring through a unified workspace.
+            </p>
+          </section>
+        )}
 
 
         {/* NOTIFICATIONS */}
@@ -703,7 +745,7 @@ function App() {
         )}
 
 
-        {/* DATASET WORKSPACE */}
+        {/* CONNECTED WORKSPACE */}
 
         {status === "connected" && runtime && (
 
@@ -732,372 +774,199 @@ function App() {
             </div>
 
 
-            {/* SUMMARY CARDS */}
+            {/* OVERVIEW DASHBOARD */}
 
-            <div className="grid gap-4 sm:grid-cols-3">
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
-
-                <p className="text-sm text-slate-500">
-                  Total datasets
-                </p>
-
-                <p className="mt-2 text-3xl font-bold">
-                  {datasetTotal}
-                </p>
-
-              </div>
+            {activeView === "overview" && (
+              <OverviewWorkspace
+                datasets={datasets}
+                datasetTotal={datasetTotal}
+                active={activeView === "overview"}
+                onNavigate={setActiveView}
+              />
+            )}
 
 
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+            {/* DATASET LINEAGE */}
 
-                <p className="text-sm text-slate-500">
-                  Stored files
-                </p>
-
-                <p className="mt-2 text-3xl font-bold">
-                  {datasets.length}
-                </p>
-
-              </div>
+            {activeView === "lineage" && (
+              <DatasetLineageWorkspace
+                datasets={datasets}
+                active={activeView === "lineage"}
+                onNavigate={setActiveView}
+              />
+            )}
 
 
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+            {/* DATASET WORKSPACE */}
 
-                <p className="text-sm text-slate-500">
-                  Supported format
-                </p>
+            {activeView === "datasets" && (
+              <>
 
-                <p className="mt-2 text-3xl font-bold">
-                  CSV
-                </p>
+                {/* SUMMARY CARDS */}
 
-              </div>
+                <div className="grid gap-4 sm:grid-cols-3">
 
-            </div>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
 
+                    <p className="text-sm text-slate-500">
+                      Total datasets
+                    </p>
 
-            {/* UPLOAD SECTION */}
+                    <p className="mt-2 text-3xl font-bold">
+                      {datasetTotal}
+                    </p>
 
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-6">
-
-              <div>
-
-                <h3 className="text-lg font-semibold">
-                  Upload Dataset
-                </h3>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  Upload a UTF-8 comma-separated CSV file.
-                  Maximum size: 100 MB by default.
-                </p>
-
-              </div>
+                  </div>
 
 
-              <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center">
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={(event) =>
-                    setSelectedFile(
-                      event.target.files?.[0] ?? null
-                    )
-                  }
-                  className="block w-full text-sm text-slate-400 file:mr-4 file:rounded-lg file:border-0 file:bg-indigo-500/15 file:px-4 file:py-3 file:font-medium file:text-indigo-300 hover:file:bg-indigo-500/25"
-                />
+                    <p className="text-sm text-slate-500">
+                      Stored files
+                    </p>
+
+                    <p className="mt-2 text-3xl font-bold">
+                      {datasets.length}
+                    </p>
+
+                  </div>
 
 
-                <button
-                  onClick={handleUpload}
-                  disabled={!selectedFile || uploading}
-                  className="shrink-0 rounded-lg bg-indigo-500 px-6 py-3 text-sm font-semibold transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {uploading ? "Uploading..." : "Upload CSV"}
-                </button>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
 
-              </div>
+                    <p className="text-sm text-slate-500">
+                      Supported format
+                    </p>
 
+                    <p className="mt-2 text-3xl font-bold">
+                      CSV
+                    </p>
 
-              {selectedFile && (
-
-                <p className="mt-3 text-xs text-slate-500">
-                  Selected: {selectedFile.name} · {formatBytes(selectedFile.size)}
-                </p>
-
-              )}
-
-            </div>
-
-
-            {/* DATASET TABLE */}
-
-            <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
-
-                <div>
-
-                  <h3 className="text-lg font-semibold">
-                    Your Datasets
-                  </h3>
-
-                  <p className="mt-1 text-sm text-slate-500">
-                    Uploaded datasets in this local workspace.
-                  </p>
+                  </div>
 
                 </div>
 
 
-                <button
-                  onClick={refreshDatasets}
-                  disabled={loadingDatasets}
-                  className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                >
-                  {loadingDatasets ? "Refreshing..." : "Refresh"}
-                </button>
+                {/* UPLOAD SECTION */}
 
-              </div>
-
-
-              {loadingDatasets && datasets.length === 0 ? (
-
-                <div className="p-10 text-center text-sm text-slate-500">
-                  Loading datasets...
-                </div>
-
-              ) : datasets.length === 0 ? (
-
-                <div className="p-12 text-center">
-
-                  <p className="text-base font-medium text-slate-300">
-                    No datasets yet
-                  </p>
-
-                  <p className="mt-2 text-sm text-slate-500">
-                    Upload your first CSV dataset to get started.
-                  </p>
-
-                </div>
-
-              ) : (
-
-                <div className="overflow-x-auto">
-
-                  <table className="w-full min-w-[850px] text-left text-sm">
-
-                    <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
-
-                      <tr>
-                        <th className="px-6 py-4">Dataset</th>
-                        <th className="px-6 py-4">Rows</th>
-                        <th className="px-6 py-4">Columns</th>
-                        <th className="px-6 py-4">Size</th>
-                        <th className="px-6 py-4">Uploaded</th>
-                        <th className="px-6 py-4">Actions</th>
-                      </tr>
-
-                    </thead>
-
-
-                    <tbody className="divide-y divide-white/5">
-
-                      {datasets.map((dataset) => (
-
-                        <tr
-                          key={dataset.id}
-                          className="transition hover:bg-white/[0.025]"
-                        >
-
-                          <td className="px-6 py-4">
-
-                            <p className="font-medium text-slate-200">
-                              {dataset.filename}
-                            </p>
-
-                            <p className="mt-1 text-xs text-slate-600">
-                              {dataset.id}
-                            </p>
-
-                          </td>
-
-
-                          <td className="px-6 py-4 tabular-nums text-slate-300">
-                            {dataset.row_count.toLocaleString()}
-                          </td>
-
-
-                          <td className="px-6 py-4 tabular-nums text-slate-300">
-                            {dataset.columns.length}
-                          </td>
-
-
-                          <td className="px-6 py-4 text-slate-300">
-                            {formatBytes(dataset.size_bytes)}
-                          </td>
-
-
-                          <td className="px-6 py-4 text-xs text-slate-400">
-                            {formatDate(dataset.created_at)}
-                          </td>
-
-
-                          <td className="px-6 py-4">
-
-                            <div className="flex items-center gap-2">
-
-                              <button
-                                onClick={() => handlePreview(dataset.id)}
-                                className="rounded-md border border-indigo-400/20 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/10"
-                              >
-                                Preview
-                              </button>
-
-                              <button
-                                onClick={() => handleProfile(dataset.id)}
-                                disabled={profileLoading}
-                                className="rounded-md border border-emerald-400/20 px-3 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10 disabled:opacity-40"
-                              >
-                                Profile
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedPreview(null);
-                                  setSelectedProfile(null);
-                                  setPreprocessingDataset(dataset);
-                                }}
-                                className="rounded-md border border-purple-400/20 px-3 py-2 text-xs font-medium text-purple-300 transition hover:bg-purple-500/10"
-                              >
-                                Prepare
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedPreview(null);
-                                  setSelectedProfile(null);
-                                  setPreprocessingDataset(null);
-                                  setApplyingDataset(dataset);
-                                }}
-                                className="rounded-md border border-purple-400/20 px-3 py-2 text-xs font-medium text-purple-300 transition hover:bg-purple-500/10"
-                              >
-                                Apply
-                              </button>
-
-                              <button
-                                onClick={() => handleDelete(dataset)}
-                                className="rounded-md border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10"
-                              >
-                                Delete
-                              </button>
-
-                            </div>
-
-                          </td>
-
-                        </tr>
-
-                      ))}
-
-                    </tbody>
-
-                  </table>
-
-                </div>
-
-              )}
-
-            </div>
-
-
-            {/* CSV PREVIEW */}
-
-            {(previewLoading || selectedPreview) && (
-
-              <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-6">
 
                   <div>
 
                     <h3 className="text-lg font-semibold">
-                      Dataset Preview
+                      Upload Dataset
                     </h3>
 
-                    {selectedPreview && (
-
-                      <p className="mt-1 text-sm text-slate-500">
-                        {selectedPreview.filename}
-                      </p>
-
-                    )}
+                    <p className="mt-1 text-sm text-slate-500">
+                      Upload a UTF-8 comma-separated CSV file.
+                      Maximum size: 100 MB by default.
+                    </p>
 
                   </div>
 
 
-                  <button
-                    onClick={() => setSelectedPreview(null)}
-                    className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-400 transition hover:bg-white/5"
-                  >
-                    Close
-                  </button>
+                  <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center">
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={(event) =>
+                        setSelectedFile(
+                          event.target.files?.[0] ?? null
+                        )
+                      }
+                      className="block w-full text-sm text-slate-400 file:mr-4 file:rounded-lg file:border-0 file:bg-indigo-500/15 file:px-4 file:py-3 file:font-medium file:text-indigo-300 hover:file:bg-indigo-500/25"
+                    />
+
+
+                    <button
+                      onClick={handleUpload}
+                      disabled={!selectedFile || uploading}
+                      className="shrink-0 rounded-lg bg-indigo-500 px-6 py-3 text-sm font-semibold transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {uploading ? "Uploading..." : "Upload CSV"}
+                    </button>
+
+                  </div>
+
+
+                  {selectedFile && (
+
+                    <p className="mt-3 text-xs text-slate-500">
+                      Selected: {selectedFile.name} · {formatBytes(selectedFile.size)}
+                    </p>
+
+                  )}
 
                 </div>
 
 
-                {previewLoading ? (
+                {/* DATASET TABLE */}
 
-                  <div className="p-10 text-center text-sm text-slate-500">
-                    Loading preview...
-                  </div>
+                <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
 
-                ) : selectedPreview && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
 
-                  <>
+                    <div>
 
-                    <div className="flex flex-wrap gap-5 border-b border-white/10 px-6 py-4 text-sm">
+                      <h3 className="text-lg font-semibold">
+                        Your Datasets
+                      </h3>
 
-                      <p>
-                        <span className="text-slate-500">Total rows:</span>{" "}
-                        {selectedPreview.total_rows.toLocaleString()}
-                      </p>
-
-                      <p>
-                        <span className="text-slate-500">Preview rows:</span>{" "}
-                        {selectedPreview.returned_rows}
-                      </p>
-
-                      <p>
-                        <span className="text-slate-500">Columns:</span>{" "}
-                        {selectedPreview.columns.length}
+                      <p className="mt-1 text-sm text-slate-500">
+                        Uploaded datasets in this local workspace.
                       </p>
 
                     </div>
 
 
+                    <button
+                      onClick={refreshDatasets}
+                      disabled={loadingDatasets}
+                      className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                    >
+                      {loadingDatasets ? "Refreshing..." : "Refresh"}
+                    </button>
+
+                  </div>
+
+
+                  {loadingDatasets && datasets.length === 0 ? (
+
+                    <div className="p-10 text-center text-sm text-slate-500">
+                      Loading datasets...
+                    </div>
+
+                  ) : datasets.length === 0 ? (
+
+                    <div className="p-12 text-center">
+
+                      <p className="text-base font-medium text-slate-300">
+                        No datasets yet
+                      </p>
+
+                      <p className="mt-2 text-sm text-slate-500">
+                        Upload your first CSV dataset to get started.
+                      </p>
+
+                    </div>
+
+                  ) : (
+
                     <div className="overflow-x-auto">
 
-                      <table className="w-full min-w-max text-left text-sm">
+                      <table className="w-full min-w-[850px] text-left text-sm">
 
                         <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
 
                           <tr>
-
-                            <th className="px-5 py-3">#</th>
-
-                            {selectedPreview.columns.map((column, index) => (
-
-                              <th
-                                key={`${column}-${index}`}
-                                className="whitespace-nowrap px-5 py-3"
-                              >
-                                {column}
-                              </th>
-
-                            ))}
-
+                            <th className="px-6 py-4">Dataset</th>
+                            <th className="px-6 py-4">Rows</th>
+                            <th className="px-6 py-4">Columns</th>
+                            <th className="px-6 py-4">Size</th>
+                            <th className="px-6 py-4">Uploaded</th>
+                            <th className="px-6 py-4">Actions</th>
                           </tr>
 
                         </thead>
@@ -1105,28 +974,98 @@ function App() {
 
                         <tbody className="divide-y divide-white/5">
 
-                          {selectedPreview.rows.map((row, rowIndex) => (
+                          {datasets.map((dataset) => (
 
                             <tr
-                              key={rowIndex}
-                              className="hover:bg-white/[0.025]"
+                              key={dataset.id}
+                              className="transition hover:bg-white/[0.025]"
                             >
 
-                              <td className="px-5 py-3 text-xs text-slate-600">
-                                {rowIndex + 1}
+                              <td className="px-6 py-4">
+
+                                <p className="font-medium text-slate-200">
+                                  {dataset.filename}
+                                </p>
+
+                                <p className="mt-1 text-xs text-slate-600">
+                                  {dataset.id}
+                                </p>
+
                               </td>
 
-                              {row.map((cell, columnIndex) => (
 
-                                <td
-                                  key={columnIndex}
-                                  className="max-w-xs truncate px-5 py-3 text-slate-300"
-                                  title={cell}
-                                >
-                                  {cell}
-                                </td>
+                              <td className="px-6 py-4 tabular-nums text-slate-300">
+                                {dataset.row_count.toLocaleString()}
+                              </td>
 
-                              ))}
+
+                              <td className="px-6 py-4 tabular-nums text-slate-300">
+                                {dataset.columns.length}
+                              </td>
+
+
+                              <td className="px-6 py-4 text-slate-300">
+                                {formatBytes(dataset.size_bytes)}
+                              </td>
+
+
+                              <td className="px-6 py-4 text-xs text-slate-400">
+                                {formatDate(dataset.created_at)}
+                              </td>
+
+
+                              <td className="px-6 py-4">
+
+                                <div className="flex items-center gap-2">
+
+                                  <button
+                                    onClick={() => handlePreview(dataset.id)}
+                                    className="rounded-md border border-indigo-400/20 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/10"
+                                  >
+                                    Preview
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleProfile(dataset.id)}
+                                    disabled={profileLoading}
+                                    className="rounded-md border border-emerald-400/20 px-3 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/10 disabled:opacity-40"
+                                  >
+                                    Profile
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setSelectedPreview(null);
+                                      setSelectedProfile(null);
+                                      setPreprocessingDataset(dataset);
+                                    }}
+                                    className="rounded-md border border-purple-400/20 px-3 py-2 text-xs font-medium text-purple-300 transition hover:bg-purple-500/10"
+                                  >
+                                    Prepare
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setSelectedPreview(null);
+                                      setSelectedProfile(null);
+                                      setPreprocessingDataset(null);
+                                      setApplyingDataset(dataset);
+                                    }}
+                                    className="rounded-md border border-purple-400/20 px-3 py-2 text-xs font-medium text-purple-300 transition hover:bg-purple-500/10"
+                                  >
+                                    Apply
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleDelete(dataset)}
+                                    className="rounded-md border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10"
+                                  >
+                                    Delete
+                                  </button>
+
+                                </div>
+
+                              </td>
 
                             </tr>
 
@@ -1138,407 +1077,547 @@ function App() {
 
                     </div>
 
-
-                    {selectedPreview.has_more && (
-
-                      <p className="border-t border-white/10 px-6 py-4 text-xs text-slate-500">
-                        Showing the first {selectedPreview.returned_rows} rows.
-                        The complete dataset remains stored locally.
-                      </p>
-
-                    )}
-
-                  </>
-
-                )}
-
-              </div>
-
-            )}
-
-
-            {/* DATASET PROFILE */}
-
-            {(profileLoading || selectedProfile) && (
-
-              <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
-
-                  <div>
-
-                    <h3 className="text-lg font-semibold">
-                      Dataset Profile
-                    </h3>
-
-                    {selectedProfile && (
-                      <p className="mt-1 text-sm text-slate-500">
-                        {selectedProfile.filename}
-                      </p>
-                    )}
-
-                  </div>
-
-                  <button
-                    onClick={() => setSelectedProfile(null)}
-                    className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-400 transition hover:bg-white/5"
-                  >
-                    Close
-                  </button>
+                  )}
 
                 </div>
 
 
-                {profileLoading ? (
+                {/* CSV PREVIEW */}
 
-                  <div className="p-10 text-center text-sm text-slate-500">
-                    Analyzing dataset columns and statistics...
-                  </div>
+                {(previewLoading || selectedPreview) && (
 
-                ) : selectedProfile && (
+                  <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
 
-                  <div className="space-y-6 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
 
-                    {/* OVERVIEW */}
+                      <div>
 
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <h3 className="text-lg font-semibold">
+                          Dataset Preview
+                        </h3>
 
-                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
-                        <p className="text-xs text-slate-500">Rows</p>
-                        <p className="mt-2 text-2xl font-bold">
-                          {selectedProfile.row_count.toLocaleString()}
-                        </p>
+                        {selectedPreview && (
+
+                          <p className="mt-1 text-sm text-slate-500">
+                            {selectedPreview.filename}
+                          </p>
+
+                        )}
+
                       </div>
 
-                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
-                        <p className="text-xs text-slate-500">Columns</p>
-                        <p className="mt-2 text-2xl font-bold">
-                          {selectedProfile.column_count}
-                        </p>
-                      </div>
 
-                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
-                        <p className="text-xs text-slate-500">Missing cells</p>
-                        <p className="mt-2 text-2xl font-bold">
-                          {selectedProfile.missing_cells.toLocaleString()}
-                        </p>
-                      </div>
-
-                      <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
-                        <p className="text-xs text-slate-500">Missing percentage</p>
-                        <p className="mt-2 text-2xl font-bold">
-                          {selectedProfile.missing_percentage.toFixed(2)}%
-                        </p>
-                      </div>
+                      <button
+                        onClick={() => setSelectedPreview(null)}
+                        className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-400 transition hover:bg-white/5"
+                      >
+                        Close
+                      </button>
 
                     </div>
 
 
-                    {/* DATA QUALITY */}
+                    {previewLoading ? (
 
-                    <div className="rounded-lg border border-white/10 bg-[#080b12] p-5">
-
-                      <h4 className="font-semibold">
-                        Data Quality Summary
-                      </h4>
-
-                      <p className="mt-1 text-xs text-slate-500">
-                        Automatically detected data-quality conditions.
-                      </p>
-
-                      <div className="mt-5 grid gap-5 sm:grid-cols-2">
-
-                        <div>
-
-                          <p className="text-sm font-medium text-slate-300">
-                            Columns with missing values
-                          </p>
-
-                          <p className="mt-2 text-sm text-slate-400">
-                            {selectedProfile.quality_summary.columns_with_missing_values.join(", ") || "None"}
-                          </p>
-
-                        </div>
-
-
-                        <div>
-
-                          <p className="text-sm font-medium text-slate-300">
-                            High missingness (50% or more)
-                          </p>
-
-                          <p className="mt-2 text-sm text-slate-400">
-                            {selectedProfile.quality_summary.high_missing_columns.join(", ") || "None"}
-                          </p>
-
-                        </div>
-
-
-                        <div>
-
-                          <p className="text-sm font-medium text-slate-300">
-                            Empty columns
-                          </p>
-
-                          <p className="mt-2 text-sm text-slate-400">
-                            {selectedProfile.quality_summary.empty_columns.join(", ") || "None"}
-                          </p>
-
-                        </div>
-
-
-                        <div>
-
-                          <p className="text-sm font-medium text-slate-300">
-                            Constant columns
-                          </p>
-
-                          <p className="mt-2 text-sm text-slate-400">
-                            {selectedProfile.quality_summary.constant_columns.join(", ") || "None"}
-                          </p>
-
-                        </div>
-
+                      <div className="p-10 text-center text-sm text-slate-500">
+                        Loading preview...
                       </div>
 
-                    </div>
+                    ) : selectedPreview && (
+
+                      <>
+
+                        <div className="flex flex-wrap gap-5 border-b border-white/10 px-6 py-4 text-sm">
+
+                          <p>
+                            <span className="text-slate-500">Total rows:</span>{" "}
+                            {selectedPreview.total_rows.toLocaleString()}
+                          </p>
+
+                          <p>
+                            <span className="text-slate-500">Preview rows:</span>{" "}
+                            {selectedPreview.returned_rows}
+                          </p>
+
+                          <p>
+                            <span className="text-slate-500">Columns:</span>{" "}
+                            {selectedPreview.columns.length}
+                          </p>
+
+                        </div>
 
 
-                    {/* COLUMN PROFILES */}
+                        <div className="overflow-x-auto">
 
-                    <div>
+                          <table className="w-full min-w-max text-left text-sm">
 
-                      <div className="mb-4">
+                            <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
 
-                        <h4 className="font-semibold">
-                          Column Analysis
-                        </h4>
+                              <tr>
 
-                        <p className="mt-1 text-xs text-slate-500">
-                          Inferred types, missing values, cardinality and statistics.
-                        </p>
+                                <th className="px-5 py-3">#</th>
 
-                      </div>
+                                {selectedPreview.columns.map((column, index) => (
 
+                                  <th
+                                    key={`${column}-${index}`}
+                                    className="whitespace-nowrap px-5 py-3"
+                                  >
+                                    {column}
+                                  </th>
 
-                      <div className="overflow-x-auto rounded-lg border border-white/10">
-
-                        <table className="w-full min-w-[1000px] text-left text-sm">
-
-                          <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
-
-                            <tr>
-                              <th className="px-5 py-4">Column</th>
-                              <th className="px-5 py-4">Inferred type</th>
-                              <th className="px-5 py-4">Missing</th>
-                              <th className="px-5 py-4">Unique</th>
-                              <th className="px-5 py-4">Numeric statistics / Top values</th>
-                            </tr>
-
-                          </thead>
-
-
-                          <tbody className="divide-y divide-white/5">
-
-                            {selectedProfile.columns.map((column) => (
-
-                              <tr
-                                key={column.name}
-                                className="align-top hover:bg-white/[0.02]"
-                              >
-
-                                <td className="px-5 py-4 font-medium text-slate-200">
-                                  {column.name}
-
-                                  {column.is_constant && (
-                                    <span className="ml-2 rounded bg-yellow-500/10 px-2 py-1 text-[10px] text-yellow-400">
-                                      CONSTANT
-                                    </span>
-                                  )}
-
-                                </td>
-
-
-                                <td className="px-5 py-4">
-
-                                  <span className="rounded-md border border-indigo-400/20 bg-indigo-500/10 px-2 py-1 text-xs text-indigo-300">
-                                    {column.inferred_type}
-                                  </span>
-
-                                </td>
-
-
-                                <td className="px-5 py-4">
-
-                                  <p className="tabular-nums text-slate-300">
-                                    {column.missing_count.toLocaleString()}
-                                  </p>
-
-                                  <p className="mt-1 text-xs text-slate-500">
-                                    {column.missing_percentage.toFixed(1)}%
-                                  </p>
-
-                                  <div className="mt-2 h-1.5 w-24 overflow-hidden rounded-full bg-white/10">
-
-                                    <div
-                                      className="h-full rounded-full bg-amber-400"
-                                      style={{
-                                        width: `${Math.min(100, column.missing_percentage)}%`,
-                                      }}
-                                    />
-
-                                  </div>
-
-                                </td>
-
-
-                                <td className="px-5 py-4 tabular-nums text-slate-300">
-
-                                  {column.unique_count_is_exact
-                                    ? column.unique_count.toLocaleString()
-                                    : `≥ ${column.unique_count.toLocaleString()}`}
-
-                                </td>
-
-
-                                <td className="max-w-md px-5 py-4">
-
-                                  {column.numeric_stats ? (
-
-                                    <div className="space-y-1 text-xs leading-5 text-slate-400">
-
-                                      <p>
-                                        Min: {column.numeric_stats.minimum.toLocaleString(undefined, { maximumFractionDigits: 4 })}
-                                        {" · "}
-                                        Max: {column.numeric_stats.maximum.toLocaleString(undefined, { maximumFractionDigits: 4 })}
-                                      </p>
-
-                                      <p>
-                                        Mean: {column.numeric_stats.mean.toLocaleString(undefined, { maximumFractionDigits: 4 })}
-                                        {" · "}
-                                        Median: {column.numeric_stats.median.toLocaleString(undefined, { maximumFractionDigits: 4 })}
-                                      </p>
-
-                                      <p>
-                                        Std: {column.numeric_stats.standard_deviation.toLocaleString(undefined, { maximumFractionDigits: 4 })}
-                                      </p>
-
-                                      {column.numeric_stats.median_is_approximate && (
-                                        <p className="text-amber-400">
-                                          Median estimated from a bounded sample.
-                                        </p>
-                                      )}
-
-                                    </div>
-
-                                  ) : column.top_values.length > 0 ? (
-
-                                    <div className="space-y-1 text-xs text-slate-400">
-
-                                      {column.top_values.map((item) => (
-                                        <p key={item.value}>
-                                          {item.value}: {item.count.toLocaleString()}
-                                        </p>
-                                      ))}
-
-                                    </div>
-
-                                  ) : (
-
-                                    <span className="text-xs text-slate-600">
-                                      No additional statistics
-                                    </span>
-
-                                  )}
-
-                                </td>
+                                ))}
 
                               </tr>
 
-                            ))}
-
-                          </tbody>
-
-                        </table>
-
-                      </div>
-
-                    </div>
+                            </thead>
 
 
-                    {/* PROFILE FOOTNOTE */}
+                            <tbody className="divide-y divide-white/5">
 
-                    <p className="text-xs leading-5 text-slate-600">
-                      Numeric median may be estimated for large columns.
-                      Unique counts show a lower bound when the tracking limit is reached.
-                      Profiling does not modify the original dataset.
-                    </p>
+                              {selectedPreview.rows.map((row, rowIndex) => (
+
+                                <tr
+                                  key={rowIndex}
+                                  className="hover:bg-white/[0.025]"
+                                >
+
+                                  <td className="px-5 py-3 text-xs text-slate-600">
+                                    {rowIndex + 1}
+                                  </td>
+
+                                  {row.map((cell, columnIndex) => (
+
+                                    <td
+                                      key={columnIndex}
+                                      className="max-w-xs truncate px-5 py-3 text-slate-300"
+                                      title={cell}
+                                    >
+                                      {cell}
+                                    </td>
+
+                                  ))}
+
+                                </tr>
+
+                              ))}
+
+                            </tbody>
+
+                          </table>
+
+                        </div>
+
+
+                        {selectedPreview.has_more && (
+
+                          <p className="border-t border-white/10 px-6 py-4 text-xs text-slate-500">
+                            Showing the first {selectedPreview.returned_rows} rows.
+                            The complete dataset remains stored locally.
+                          </p>
+
+                        )}
+
+                      </>
+
+                    )}
 
                   </div>
 
                 )}
 
-              </div>
 
+                {/* DATASET PROFILE */}
+
+                {(profileLoading || selectedProfile) && (
+
+                  <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+
+                      <div>
+
+                        <h3 className="text-lg font-semibold">
+                          Dataset Profile
+                        </h3>
+
+                        {selectedProfile && (
+                          <p className="mt-1 text-sm text-slate-500">
+                            {selectedProfile.filename}
+                          </p>
+                        )}
+
+                      </div>
+
+                      <button
+                        onClick={() => setSelectedProfile(null)}
+                        className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-400 transition hover:bg-white/5"
+                      >
+                        Close
+                      </button>
+
+                    </div>
+
+
+                    {profileLoading ? (
+
+                      <div className="p-10 text-center text-sm text-slate-500">
+                        Analyzing dataset columns and statistics...
+                      </div>
+
+                    ) : selectedProfile && (
+
+                      <div className="space-y-6 p-6">
+
+                        {/* OVERVIEW */}
+
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+                          <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                            <p className="text-xs text-slate-500">Rows</p>
+                            <p className="mt-2 text-2xl font-bold">
+                              {selectedProfile.row_count.toLocaleString()}
+                            </p>
+                          </div>
+
+                          <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                            <p className="text-xs text-slate-500">Columns</p>
+                            <p className="mt-2 text-2xl font-bold">
+                              {selectedProfile.column_count}
+                            </p>
+                          </div>
+
+                          <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                            <p className="text-xs text-slate-500">Missing cells</p>
+                            <p className="mt-2 text-2xl font-bold">
+                              {selectedProfile.missing_cells.toLocaleString()}
+                            </p>
+                          </div>
+
+                          <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                            <p className="text-xs text-slate-500">Missing percentage</p>
+                            <p className="mt-2 text-2xl font-bold">
+                              {selectedProfile.missing_percentage.toFixed(2)}%
+                            </p>
+                          </div>
+
+                        </div>
+
+
+                        {/* DATA QUALITY */}
+
+                        <div className="rounded-lg border border-white/10 bg-[#080b12] p-5">
+
+                          <h4 className="font-semibold">
+                            Data Quality Summary
+                          </h4>
+
+                          <p className="mt-1 text-xs text-slate-500">
+                            Automatically detected data-quality conditions.
+                          </p>
+
+                          <div className="mt-5 grid gap-5 sm:grid-cols-2">
+
+                            <div>
+
+                              <p className="text-sm font-medium text-slate-300">
+                                Columns with missing values
+                              </p>
+
+                              <p className="mt-2 text-sm text-slate-400">
+                                {selectedProfile.quality_summary.columns_with_missing_values.join(", ") || "None"}
+                              </p>
+
+                            </div>
+
+
+                            <div>
+
+                              <p className="text-sm font-medium text-slate-300">
+                                High missingness (50% or more)
+                              </p>
+
+                              <p className="mt-2 text-sm text-slate-400">
+                                {selectedProfile.quality_summary.high_missing_columns.join(", ") || "None"}
+                              </p>
+
+                            </div>
+
+
+                            <div>
+
+                              <p className="text-sm font-medium text-slate-300">
+                                Empty columns
+                              </p>
+
+                              <p className="mt-2 text-sm text-slate-400">
+                                {selectedProfile.quality_summary.empty_columns.join(", ") || "None"}
+                              </p>
+
+                            </div>
+
+
+                            <div>
+
+                              <p className="text-sm font-medium text-slate-300">
+                                Constant columns
+                              </p>
+
+                              <p className="mt-2 text-sm text-slate-400">
+                                {selectedProfile.quality_summary.constant_columns.join(", ") || "None"}
+                              </p>
+
+                            </div>
+
+                          </div>
+
+                        </div>
+
+
+                        {/* COLUMN PROFILES */}
+
+                        <div>
+
+                          <div className="mb-4">
+
+                            <h4 className="font-semibold">
+                              Column Analysis
+                            </h4>
+
+                            <p className="mt-1 text-xs text-slate-500">
+                              Inferred types, missing values, cardinality and statistics.
+                            </p>
+
+                          </div>
+
+
+                          <div className="overflow-x-auto rounded-lg border border-white/10">
+
+                            <table className="w-full min-w-[1000px] text-left text-sm">
+
+                              <thead className="bg-white/[0.03] text-xs uppercase tracking-wider text-slate-500">
+
+                                <tr>
+                                  <th className="px-5 py-4">Column</th>
+                                  <th className="px-5 py-4">Inferred type</th>
+                                  <th className="px-5 py-4">Missing</th>
+                                  <th className="px-5 py-4">Unique</th>
+                                  <th className="px-5 py-4">Numeric statistics / Top values</th>
+                                </tr>
+
+                              </thead>
+
+
+                              <tbody className="divide-y divide-white/5">
+
+                                {selectedProfile.columns.map((column) => (
+
+                                  <tr
+                                    key={column.name}
+                                    className="align-top hover:bg-white/[0.02]"
+                                  >
+
+                                    <td className="px-5 py-4 font-medium text-slate-200">
+                                      {column.name}
+
+                                      {column.is_constant && (
+                                        <span className="ml-2 rounded bg-yellow-500/10 px-2 py-1 text-[10px] text-yellow-400">
+                                          CONSTANT
+                                        </span>
+                                      )}
+
+                                    </td>
+
+
+                                    <td className="px-5 py-4">
+
+                                      <span className="rounded-md border border-indigo-400/20 bg-indigo-500/10 px-2 py-1 text-xs text-indigo-300">
+                                        {column.inferred_type}
+                                      </span>
+
+                                    </td>
+
+
+                                    <td className="px-5 py-4">
+
+                                      <p className="tabular-nums text-slate-300">
+                                        {column.missing_count.toLocaleString()}
+                                      </p>
+
+                                      <p className="mt-1 text-xs text-slate-500">
+                                        {column.missing_percentage.toFixed(1)}%
+                                      </p>
+
+                                      <div className="mt-2 h-1.5 w-24 overflow-hidden rounded-full bg-white/10">
+
+                                        <div
+                                          className="h-full rounded-full bg-amber-400"
+                                          style={{
+                                            width: `${Math.min(100, column.missing_percentage)}%`,
+                                          }}
+                                        />
+
+                                      </div>
+
+                                    </td>
+
+
+                                    <td className="px-5 py-4 tabular-nums text-slate-300">
+
+                                      {column.unique_count_is_exact
+                                        ? column.unique_count.toLocaleString()
+                                        : `≥ ${column.unique_count.toLocaleString()}`}
+
+                                    </td>
+
+
+                                    <td className="max-w-md px-5 py-4">
+
+                                      {column.numeric_stats ? (
+
+                                        <div className="space-y-1 text-xs leading-5 text-slate-400">
+
+                                          <p>
+                                            Min: {column.numeric_stats.minimum.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                            {" · "}
+                                            Max: {column.numeric_stats.maximum.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                          </p>
+
+                                          <p>
+                                            Mean: {column.numeric_stats.mean.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                            {" · "}
+                                            Median: {column.numeric_stats.median.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                          </p>
+
+                                          <p>
+                                            Std: {column.numeric_stats.standard_deviation.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                                          </p>
+
+                                          {column.numeric_stats.median_is_approximate && (
+                                            <p className="text-amber-400">
+                                              Median estimated from a bounded sample.
+                                            </p>
+                                          )}
+
+                                        </div>
+
+                                      ) : column.top_values.length > 0 ? (
+
+                                        <div className="space-y-1 text-xs text-slate-400">
+
+                                          {column.top_values.map((item) => (
+                                            <p key={item.value}>
+                                              {item.value}: {item.count.toLocaleString()}
+                                            </p>
+                                          ))}
+
+                                        </div>
+
+                                      ) : (
+
+                                        <span className="text-xs text-slate-600">
+                                          No additional statistics
+                                        </span>
+
+                                      )}
+
+                                    </td>
+
+                                  </tr>
+
+                                ))}
+
+                              </tbody>
+
+                            </table>
+
+                          </div>
+
+                        </div>
+
+
+                        {/* PROFILE FOOTNOTE */}
+
+                        <p className="text-xs leading-5 text-slate-600">
+                          Numeric median may be estimated for large columns.
+                          Unique counts show a lower bound when the tracking limit is reached.
+                          Profiling does not modify the original dataset.
+                        </p>
+
+                      </div>
+
+                    )}
+
+                  </div>
+
+                )}
+
+
+                {/* PREPROCESSING PANEL */}
+
+                {preprocessingDataset && (
+
+                  <PreprocessingPanel
+                    key={preprocessingDataset.id}
+                    dataset={preprocessingDataset}
+                    onClose={() => setPreprocessingDataset(null)}
+                    onCompleted={refreshDatasets}
+                  />
+
+                )}
+
+
+                {/* APPLY SAVED PIPELINE */}
+
+                {applyingDataset && (
+
+                  <ApplyPipelinePanel
+                    key={applyingDataset.id}
+                    dataset={applyingDataset}
+                    onClose={() => setApplyingDataset(null)}
+                    onCompleted={refreshDatasets}
+                  />
+
+                )}
+
+              </>
             )}
 
-            {/* PREPROCESSING PANEL */}
-
-            {preprocessingDataset && (
-
-              <PreprocessingPanel
-                key={preprocessingDataset.id}
-                dataset={preprocessingDataset}
-                onClose={() => setPreprocessingDataset(null)}
-                onCompleted={refreshDatasets}
-              />
-
-            )}
-
-            {/* APPLY SAVED PIPELINE */}
-
-            {applyingDataset && (
-
-              <ApplyPipelinePanel
-                key={applyingDataset.id}
-                dataset={applyingDataset}
-                onClose={() => setApplyingDataset(null)}
-                onCompleted={refreshDatasets}
-              />
-
-            )}
 
             {/* MODEL TRAINING WORKSPACE */}
 
-            <div className="border-t border-white/10 pt-8">
+            {activeView === "training" && (
+              <div>
+                <TrainingWorkspace />
+              </div>
+            )}
 
-              <TrainingWorkspace />
-
-            </div>
 
             {/* MODEL REGISTRY AND INFERENCE */}
 
-            <div className="border-t border-white/10 pt-8">
+            {activeView === "registry" && (
+              <div>
+                <ModelRegistryWorkspace />
+              </div>
+            )}
 
-              <ModelRegistryWorkspace />
-
-            </div>
 
             {/* MODEL DEPLOYMENT MANAGEMENT */}
 
-            <div className="border-t border-white/10 pt-8">
+            {activeView === "deployments" && (
+              <div>
+                <DeploymentsWorkspace />
+              </div>
+            )}
 
-              <DeploymentsWorkspace />
-
-            </div>
 
             {/* MODEL MONITORING */}
 
-            <div className="border-t border-white/10 pt-8">
-
-              <MonitoringWorkspace />
-
-            </div>
+            {activeView === "monitoring" && (
+              <div>
+                <MonitoringWorkspace />
+              </div>
+            )}
 
           </section>
 
