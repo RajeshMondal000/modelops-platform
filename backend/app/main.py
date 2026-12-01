@@ -21,6 +21,8 @@ from app.api.routes.registry import router as registry_router
 from app.api.routes.preprocessing import router as preprocessing_router
 from app.api.routes.monitoring import router as monitoring_router
 
+from app.api.routes.deployments import router as deployments_router
+
 logger = logging.getLogger("modelops.runtime")
 
 
@@ -132,6 +134,12 @@ app.include_router(
     monitoring_router,
     prefix="/api/v1/monitoring",
     tags=["Model Monitoring"],
+)
+
+app.include_router(
+    deployments_router,
+    prefix="/api/v1/deployments",
+    tags=["Deployments"],
 )
 
 @app.get("/", include_in_schema=False)

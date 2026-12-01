@@ -39,6 +39,8 @@ def initialize_database() -> None:
         RuntimeRefreshToken,
     )
 
+    from app.models.deployment import Deployment  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
 
 

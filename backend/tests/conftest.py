@@ -14,7 +14,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
 from app.models.dataset import Dataset  # noqa: F401
-
+from app.models.deployment import Deployment  # noqa: F401
 
 @pytest.fixture
 def runtime_client(
