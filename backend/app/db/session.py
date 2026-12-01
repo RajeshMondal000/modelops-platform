@@ -56,6 +56,7 @@ def get_db() -> Generator[Session, None, None]:
     finally:
         db.close()
 
+
 def migrate_deployment_runtime_columns() -> None:
     from app.models.deployment import Deployment
 
@@ -78,6 +79,7 @@ def migrate_deployment_runtime_columns() -> None:
             for column in inspector.get_columns("deployments")
         }
 
+        # Add missing columns for older database installations.
         for column in required_columns:
             if column.name in existing_columns:
                 continue
@@ -97,4 +99,29 @@ def migrate_deployment_runtime_columns() -> None:
             connection.exec_driver_sql(
                 f"ALTER TABLE deployments "
                 f"ADD COLUMN {column.name} {sql_type}"
+            )
+
+        # Backfill records created before resource profiles existed.
+        connection.exec_driver_sql(
+            """
+            UPDATE deployments
+            SET resource_profile = 'standard'
+            WHERE resource_profile IS NULL
+            """
+        )
+
+        # Enforce a database-level default and NOT NULL constraint.
+        if connection.dialect.name == "postgresql":
+            connection.exec_driver_sql(
+                """
+                ALTER TABLE deployments
+                ALTER COLUMN resource_profile SET DEFAULT 'standard'
+                """
+            )
+
+            connection.exec_driver_sql(
+                """
+                ALTER TABLE deployments
+                ALTER COLUMN resource_profile SET NOT NULL
+                """
             )
