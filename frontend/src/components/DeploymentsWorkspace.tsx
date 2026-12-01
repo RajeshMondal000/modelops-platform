@@ -192,51 +192,58 @@ export default function DeploymentsWorkspace() {
     // ---------------------------------------------
 
     const loadWorkspace = useCallback(async () => {
-
-        const [deploymentResult, modelResult] = await Promise.all([
+        const [deploymentResult, modelResult] = await Promise.allSettled([
             listDeployments(),
             listRegisteredModels(),
         ]);
 
-        setDeployments(deploymentResult.items);
-        setRegisteredModels(modelResult.items);
+        const failures: string[] = [];
 
+        // Load deployments independently.
+        if (deploymentResult.status === "fulfilled") {
+            setDeployments(deploymentResult.value.items);
+        } else {
+            failures.push(
+                `GET /api/v1/deployments: ${getErrorMessage(
+                    deploymentResult.reason,
+                )}`,
+            );
+        }
+
+        // Load registered models independently.
+        if (modelResult.status === "fulfilled") {
+            setRegisteredModels(modelResult.value.items);
+        } else {
+            failures.push(
+                `GET /api/v1/registry/models: ${getErrorMessage(
+                    modelResult.reason,
+                )}`,
+            );
+        }
+
+        if (failures.length > 0) {
+            throw new Error(failures.join("\n"));
+        }
     }, []);
 
 
     useEffect(() => {
-
         let cancelled = false;
 
         async function initialize() {
-
             setLoading(true);
             setError("");
 
             try {
-
-                const [deploymentResult, modelResult] = await Promise.all([
-                    listDeployments(),
-                    listRegisteredModels(),
-                ]);
-
-                if (cancelled) return;
-
-                setDeployments(deploymentResult.items);
-                setRegisteredModels(modelResult.items);
-
+                await loadWorkspace();
             } catch (err) {
-
                 if (!cancelled) {
                     setError(getErrorMessage(err));
                 }
-
             } finally {
-
                 if (!cancelled) {
                     setLoading(false);
                 }
-
             }
         }
 
@@ -245,8 +252,7 @@ export default function DeploymentsWorkspace() {
         return () => {
             cancelled = true;
         };
-
-    }, []);
+    }, [loadWorkspace]);
 
 
     async function handleRefresh() {
@@ -554,7 +560,6 @@ export default function DeploymentsWorkspace() {
 
         }
     }
-
 
     // ---------------------------------------------
     // DERIVED METRICS
