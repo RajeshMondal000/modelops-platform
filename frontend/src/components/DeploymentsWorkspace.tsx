@@ -18,19 +18,15 @@ import {
     restartDeployment,
     stopDeployment,
     deleteDeployment,
-    getDeploymentHealth,
-    predictWithDeployment,
-    getDeploymentMetrics,
-    getDeploymentLogs,
     type Deployment,
     type DeploymentEnvironment,
-    type DeploymentHealth,
-    type DeploymentPrediction,
     type DeploymentResourceProfile,
-    type DeploymentMetrics,
-    type DeploymentLogs,
     type DeploymentStatus,
 } from "../services/deployments";
+
+import DeploymentDetailsWorkspace, {
+    type DeploymentAction,
+} from "./DeploymentDetailsWorkspace";
 
 
 interface ModelVersionOption {
@@ -66,29 +62,6 @@ function formatDate(value: string | null): string {
     if (!value) return "—";
 
     return new Date(value).toLocaleString();
-}
-
-
-function formatBytes(value: number | null | undefined): string {
-    if (value == null || !Number.isFinite(value)) {
-        return "—";
-    }
-
-    if (value < 1024) {
-        return `${value} B`;
-    }
-
-    const units = ["KB", "MB", "GB", "TB"];
-
-    let size = value;
-    let unitIndex = -1;
-
-    do {
-        size /= 1024;
-        unitIndex += 1;
-    } while (size >= 1024 && unitIndex < units.length - 1);
-
-    return `${size.toFixed(size >= 10 ? 0 : 1)} ${units[unitIndex]}`;
 }
 
 
@@ -216,6 +189,8 @@ export default function DeploymentsWorkspace() {
     const [creating, setCreating] = useState(false);
 
     const [workingDeploymentId, setWorkingDeploymentId] = useState("");
+    const [selectedDeploymentId, setSelectedDeploymentId] =
+        useState<string | null>(null);
 
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -245,35 +220,6 @@ export default function DeploymentsWorkspace() {
         useState<DeploymentSort>("newest");
 
     const [currentPage, setCurrentPage] = useState(1);
-
-    const [health, setHealth] = useState<
-        Record<string, DeploymentHealth>
-    >({});
-
-    const [observabilityOpen, setObservabilityOpen] = useState<
-        Record<string, boolean>
-    >({});
-
-    const [deploymentMetrics, setDeploymentMetrics] = useState<
-        Record<string, DeploymentMetrics>
-    >({});
-
-    const [deploymentLogs, setDeploymentLogs] = useState<
-        Record<string, DeploymentLogs>
-    >({});
-
-    const [logsLoadingId, setLogsLoadingId] = useState("");
-
-
-    const [testDeploymentId, setTestDeploymentId] = useState("");
-    const [predictionInput, setPredictionInput] = useState(
-        `[
-  {}
-]`,
-    );
-    const [predictionResult, setPredictionResult] =
-        useState<DeploymentPrediction | null>(null);
-    const [predicting, setPredicting] = useState(false);
 
 
     // ---------------------------------------------
@@ -373,72 +319,6 @@ export default function DeploymentsWorkspace() {
         };
     }, [loadWorkspace]);
 
-    const observedRunningDeploymentIds = useMemo(
-        () =>
-            deployments
-                .filter((deployment) => (
-                    deployment.status === "running" &&
-                    observabilityOpen[deployment.id]
-                ))
-                .map((deployment) => deployment.id),
-        [deployments, observabilityOpen],
-    );
-
-
-    useEffect(() => {
-        if (observedRunningDeploymentIds.length === 0) {
-            return;
-        }
-
-        let cancelled = false;
-        let inFlight = false;
-
-        async function refreshMetrics() {
-            if (inFlight) return;
-
-            inFlight = true;
-
-            try {
-                const results = await Promise.allSettled(
-                    observedRunningDeploymentIds.map(
-                        (id) => getDeploymentMetrics(id),
-                    ),
-                );
-
-                if (cancelled) return;
-
-                setDeploymentMetrics((current) => {
-                    const updated = { ...current };
-
-                    results.forEach((result, index) => {
-                        if (result.status === "fulfilled") {
-                            const deploymentId =
-                                observedRunningDeploymentIds[index];
-
-                            updated[deploymentId] = result.value;
-                        }
-                    });
-
-                    return updated;
-                });
-
-            } finally {
-                inFlight = false;
-            }
-        }
-
-        void refreshMetrics();
-
-        const intervalId = window.setInterval(() => {
-            void refreshMetrics();
-        }, 5000);
-
-        return () => {
-            cancelled = true;
-            window.clearInterval(intervalId);
-        };
-    }, [observedRunningDeploymentIds]);
-
 
     async function handleRefresh() {
 
@@ -529,34 +409,31 @@ export default function DeploymentsWorkspace() {
 
     async function handleAction(
         deployment: Deployment,
-        action: "start" | "restart" | "stop" | "delete",
-    ) {
+        action: DeploymentAction,
+    ): Promise<boolean> {
 
         setError("");
         setNotice("");
 
         if (action === "stop") {
-
             const confirmed = window.confirm(
                 `Stop deployment "${deployment.name}"?`,
             );
 
-            if (!confirmed) return;
+            if (!confirmed) return false;
         }
 
         if (action === "delete") {
-
             const confirmed = window.confirm(
                 `Permanently delete deployment "${deployment.name}"?`,
             );
 
-            if (!confirmed) return;
+            if (!confirmed) return false;
         }
 
         setWorkingDeploymentId(deployment.id);
 
         try {
-
             if (action === "start") {
                 await startDeployment(deployment.id);
             }
@@ -571,20 +448,9 @@ export default function DeploymentsWorkspace() {
 
             if (action === "delete") {
                 await deleteDeployment(deployment.id);
-
-                setHealth((current) => {
-                    const updated = { ...current };
-                    delete updated[deployment.id];
-                    return updated;
-                });
-
-                if (testDeploymentId === deployment.id) {
-                    setTestDeploymentId("");
-                    setPredictionResult(null);
-                }
             }
 
-            const messages = {
+            const messages: Record<DeploymentAction, string> = {
                 start: "Deployment started successfully.",
                 restart: "Deployment restarted successfully.",
                 stop: "Deployment stopped successfully.",
@@ -595,8 +461,9 @@ export default function DeploymentsWorkspace() {
 
             await loadWorkspace();
 
-        } catch (err) {
+            return true;
 
+        } catch (err) {
             setError(getErrorMessage(err));
 
             // Refresh even after an action error because the backend may
@@ -607,203 +474,31 @@ export default function DeploymentsWorkspace() {
                 // Preserve the original operation error.
             }
 
-        } finally {
+            return false;
 
+        } finally {
             setWorkingDeploymentId("");
-
         }
     }
 
 
-    // ---------------------------------------------
-    // HEALTH CHECK
-    // ---------------------------------------------
-
-    async function handleHealthCheck(deployment: Deployment) {
-
-        setError("");
-
-        try {
-
-            const result = await getDeploymentHealth(deployment.id);
-
-            setHealth((current) => ({
-                ...current,
-                [deployment.id]: result,
-            }));
-
-            setNotice(
-                result.ready
-                    ? `Deployment "${deployment.name}" is healthy.`
-                    : `Deployment "${deployment.name}" is not ready.`,
-            );
-
-        } catch (err) {
-
-            setError(getErrorMessage(err));
-
-        }
-    }
-
-    async function handleRefreshMetrics(
-        deploymentId: string,
-    ) {
-        try {
-            const result = await getDeploymentMetrics(deploymentId);
-
-            setDeploymentMetrics((current) => ({
-                ...current,
-                [deploymentId]: result,
-            }));
-
-        } catch (err) {
-            setError(getErrorMessage(err));
-        }
-    }
-
-
-    async function handleRefreshLogs(
-        deploymentId: string,
-    ) {
-        setLogsLoadingId(deploymentId);
-
-        try {
-            const result = await getDeploymentLogs(
-                deploymentId,
-                200,
-            );
-
-            setDeploymentLogs((current) => ({
-                ...current,
-                [deploymentId]: result,
-            }));
-
-        } catch (err) {
-            setError(getErrorMessage(err));
-
-        } finally {
-            setLogsLoadingId("");
-        }
-    }
-
-
-    function handleToggleObservability(
+    async function handleDetailAction(
         deployment: Deployment,
-    ) {
-        const opening = !observabilityOpen[deployment.id];
+        action: DeploymentAction,
+    ): Promise<boolean> {
 
-        setObservabilityOpen((current) => ({
-            ...current,
-            [deployment.id]: opening,
-        }));
+        const succeeded = await handleAction(
+            deployment,
+            action,
+        );
 
-        if (opening) {
-            void handleRefreshLogs(deployment.id);
-        }
-    }
-
-
-    // ---------------------------------------------
-    // COPY ENDPOINT
-    // ---------------------------------------------
-
-    async function handleCopyEndpoint(deployment: Deployment) {
-
-        if (!deployment.endpoint_path) return;
-
-        try {
-
-            await navigator.clipboard.writeText(
-                deployment.endpoint_path,
-            );
-
-            setNotice("Prediction endpoint path copied.");
-
-        } catch {
-
-            setError(
-                "Could not copy the endpoint. Copy the displayed path manually.",
-            );
-
-        }
-    }
-
-
-    // ---------------------------------------------
-    // TEST DEPLOYMENT ENDPOINT
-    // ---------------------------------------------
-
-    function openPredictionTester(deployment: Deployment) {
-
-        setTestDeploymentId(deployment.id);
-        setPredictionResult(null);
-
-        setPredictionInput(`[
-  {}
-]`);
-    }
-
-
-    async function handlePredictionTest() {
-
-        if (!testDeploymentId) return;
-
-        setError("");
-        setNotice("");
-        setPredictionResult(null);
-
-        let records: Record<string, unknown>[];
-
-        try {
-
-            const parsed: unknown = JSON.parse(predictionInput);
-
-            if (
-                !Array.isArray(parsed) ||
-                parsed.length === 0 ||
-                !parsed.every(
-                    (item) =>
-                        typeof item === "object" &&
-                        item !== null &&
-                        !Array.isArray(item),
-                )
-            ) {
-                throw new Error(
-                    "Input must be a non-empty JSON array of records.",
-                );
-            }
-
-            records = parsed as Record<string, unknown>[];
-
-        } catch (err) {
-
-            setError(getErrorMessage(err));
-            return;
-
+        if (succeeded && action === "delete") {
+            setSelectedDeploymentId(null);
         }
 
-        setPredicting(true);
-
-        try {
-
-            const result = await predictWithDeployment(
-                testDeploymentId,
-                records,
-            );
-
-            setPredictionResult(result);
-            setNotice("Prediction completed successfully.");
-
-        } catch (err) {
-
-            setError(getErrorMessage(err));
-
-        } finally {
-
-            setPredicting(false);
-
-        }
+        return succeeded;
     }
+
 
     // ---------------------------------------------
     // DEPLOYMENT SUMMARY
@@ -958,9 +653,32 @@ export default function DeploymentsWorkspace() {
         setCurrentPage(1);
     }
 
+
+    const selectedDeployment = selectedDeploymentId
+        ? deployments.find(
+            (deployment) => deployment.id === selectedDeploymentId,
+        )
+        : undefined;
+
+
     // ---------------------------------------------
     // RENDER
     // ---------------------------------------------
+
+    if (selectedDeployment) {
+        return (
+            <DeploymentDetailsWorkspace
+                deployment={selectedDeployment}
+                onBack={() => setSelectedDeploymentId(null)}
+                onAction={handleDetailAction}
+                working={
+                    workingDeploymentId === selectedDeployment.id
+                }
+                error={error}
+                notice={notice}
+            />
+        );
+    }
 
     return (
 
@@ -1603,24 +1321,28 @@ export default function DeploymentsWorkspace() {
 
                 {!loading && visibleDeployments.map((deployment) => {
 
-                    const isWorking = workingDeploymentId === deployment.id;
+                    const isWorking =
+                        workingDeploymentId === deployment.id;
+
                     const isTransitioning = (
                         deployment.status === "starting" ||
                         deployment.status === "stopping"
                     );
 
-                    const deploymentHealth = health[deployment.id];
-                    const runtimeMetrics = deploymentMetrics[deployment.id];
-                    const runtimeLogs = deploymentLogs[deployment.id];
+                    const resourceDescription =
+                        deployment.resource_profile === "small"
+                            ? "512 MB RAM · 0.5 CPU · 64 PIDs"
+                            : deployment.resource_profile === "large"
+                                ? "2 GB RAM · 2 CPUs · 256 PIDs"
+                                : "1 GB RAM · 1 CPU · 128 PIDs";
 
                     return (
-
-                        <div
+                        <article
                             key={deployment.id}
-                            className="rounded-xl border border-white/10 bg-white/[0.025] p-5 sm:p-6"
+                            className="rounded-xl border border-white/10 bg-white/[0.025] p-5 transition hover:border-white/15 sm:p-6"
                         >
 
-                            {/* DEPLOYMENT HEADER */}
+                            {/* CARD HEADER */}
 
                             <div className="flex flex-wrap items-start justify-between gap-4">
 
@@ -1632,7 +1354,9 @@ export default function DeploymentsWorkspace() {
                                             {deployment.name}
                                         </h4>
 
-                                        <StatusBadge status={deployment.status} />
+                                        <StatusBadge
+                                            status={deployment.status}
+                                        />
 
                                     </div>
 
@@ -1654,14 +1378,19 @@ export default function DeploymentsWorkspace() {
 
                                 </div>
 
-                                <div className="text-right">
+
+                                <div className="text-left sm:text-right">
 
                                     <p className="text-xs text-slate-500">
-                                        Model version
+                                        Registered model
                                     </p>
 
                                     <p className="mt-1 font-mono text-sm text-indigo-300">
-                                        {deployment.model_name} · v{deployment.model_version}
+                                        {deployment.model_name}
+                                    </p>
+
+                                    <p className="mt-1 text-xs text-slate-500">
+                                        Version {deployment.model_version}
                                     </p>
 
                                 </div>
@@ -1669,143 +1398,88 @@ export default function DeploymentsWorkspace() {
                             </div>
 
 
-                            {/* DETAILS */}
+                            {/* QUICK DETAILS */}
 
-                            <div className="mt-5 grid gap-4 sm:grid-cols-3">
+                            <div className="mt-5 grid gap-3 sm:grid-cols-3">
 
                                 <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
 
                                     <p className="text-xs text-slate-500">
-                                        Model URI
+                                        Environment
                                     </p>
 
-                                    <p className="mt-2 break-all font-mono text-xs text-slate-300">
-                                        {deployment.model_uri}
+                                    <p className="mt-2 text-sm font-medium capitalize text-slate-200">
+                                        {deployment.environment}
                                     </p>
 
                                 </div>
 
 
                                 <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+
                                     <p className="text-xs text-slate-500">
-                                        Resource allocation
+                                        Resource profile
                                     </p>
 
-                                    <p className="mt-2 text-sm font-semibold text-indigo-300 capitalize">
+                                    <p className="mt-2 text-sm font-semibold capitalize text-indigo-300">
                                         {deployment.resource_profile}
                                     </p>
 
-                                    <p className="mt-1 text-xs text-slate-400">
-                                        {deployment.resource_profile === "small" &&
-                                            "512 MB RAM · 0.5 CPU · 64 PIDs"}
-
-                                        {deployment.resource_profile === "standard" &&
-                                            "1 GB RAM · 1 CPU · 128 PIDs"}
-
-                                        {deployment.resource_profile === "large" &&
-                                            "2 GB RAM · 2 CPUs · 256 PIDs"}
+                                    <p className="mt-1 text-xs text-slate-500">
+                                        {resourceDescription}
                                     </p>
+
                                 </div>
 
 
                                 <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
 
                                     <p className="text-xs text-slate-500">
-                                        Runtime
+                                        Last runtime activity
                                     </p>
 
                                     <p className="mt-2 text-sm text-slate-300">
                                         {deployment.started_at
-                                            ? `Last started: ${formatDate(deployment.started_at)}`
+                                            ? formatDate(deployment.started_at)
                                             : "Not started"}
                                     </p>
-
-                                    {deployment.stopped_at && (
-                                        <p className="mt-1 text-xs text-slate-500">
-                                            Last stopped: {formatDate(deployment.stopped_at)}
-                                        </p>
-                                    )}
 
                                 </div>
 
                             </div>
 
 
-                            {/* ENDPOINT */}
-
-                            {deployment.status === "running" && deployment.endpoint_path && (
-
-                                <div className="mt-4 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.04] p-4">
-
-                                    <div className="flex flex-wrap items-center justify-between gap-3">
-
-                                        <div className="min-w-0">
-
-                                            <p className="text-xs font-medium text-emerald-300">
-                                                Prediction endpoint
-                                            </p>
-
-                                            <p className="mt-2 break-all font-mono text-xs text-slate-300">
-                                                {deployment.endpoint_path}
-                                            </p>
-
-                                        </div>
-
-
-                                        <button
-                                            type="button"
-                                            onClick={() => void handleCopyEndpoint(deployment)}
-                                            className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/5"
-                                        >
-                                            Copy path
-                                        </button>
-
-                                    </div>
-
-
-                                    {deploymentHealth && (
-
-                                        <p className="mt-3 text-xs">
-                                            <span className={
-                                                deploymentHealth.ready
-                                                    ? "text-emerald-300"
-                                                    : "text-amber-300"
-                                            }>
-                                                {deploymentHealth.ready
-                                                    ? "Health check: Ready"
-                                                    : "Health check: Not ready"}
-                                            </span>
-                                        </p>
-
-                                    )}
-
-                                </div>
-
-                            )}
-
-
-                            {/* ERROR DETAILS */}
+                            {/* ERROR PREVIEW */}
 
                             {deployment.last_error && (
-
-                                <div className="mt-4 rounded-lg border border-red-400/20 bg-red-400/[0.04] p-4">
+                                <div className="mt-4 rounded-lg border border-red-400/20 bg-red-400/[0.04] p-3">
 
                                     <p className="text-xs font-semibold text-red-300">
                                         Last runtime error
                                     </p>
 
-                                    <p className="mt-2 break-words text-xs leading-5 text-slate-400">
+                                    <p className="mt-1 break-words text-xs text-slate-400">
                                         {deployment.last_error}
                                     </p>
 
                                 </div>
-
                             )}
 
 
                             {/* ACTIONS */}
 
-                            <div className="mt-5 flex flex-wrap gap-2">
+                            <div className="mt-5 flex flex-wrap items-center gap-2">
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setSelectedDeploymentId(deployment.id)
+                                    }
+                                    className="rounded-lg bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
+                                >
+                                    View details
+                                </button>
+
 
                                 {(deployment.status === "configured" ||
                                     deployment.status === "stopped" ||
@@ -1813,9 +1487,11 @@ export default function DeploymentsWorkspace() {
 
                                         <button
                                             type="button"
-                                            onClick={() => void handleAction(deployment, "start")}
+                                            onClick={() =>
+                                                void handleAction(deployment, "start")
+                                            }
                                             disabled={isWorking || isTransitioning}
-                                            className="rounded-lg bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-40"
+                                            className="rounded-lg border border-emerald-400/20 px-4 py-2.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-400/10 disabled:opacity-40"
                                         >
                                             {isWorking ? "Working..." : "Start"}
                                         </button>
@@ -1824,508 +1500,87 @@ export default function DeploymentsWorkspace() {
 
 
                                 {deployment.status === "running" && (
-
                                     <>
 
                                         <button
                                             type="button"
-                                            onClick={() => void handleAction(deployment, "restart")}
+                                            onClick={() =>
+                                                void handleAction(deployment, "restart")
+                                            }
                                             disabled={isWorking}
                                             className="rounded-lg border border-indigo-400/20 px-4 py-2.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-400/10 disabled:opacity-40"
                                         >
-                                            {isWorking ? "Working..." : "Restart"}
+                                            Restart
                                         </button>
 
 
                                         <button
                                             type="button"
-                                            onClick={() => void handleAction(deployment, "stop")}
+                                            onClick={() =>
+                                                void handleAction(deployment, "stop")
+                                            }
                                             disabled={isWorking}
                                             className="rounded-lg border border-amber-400/20 px-4 py-2.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-400/10 disabled:opacity-40"
                                         >
                                             Stop
                                         </button>
 
-
-                                        <button
-                                            type="button"
-                                            onClick={() => void handleHealthCheck(deployment)}
-                                            disabled={isWorking}
-                                            className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                                        >
-                                            Check health
-                                        </button>
-
-
-                                        <button
-                                            type="button"
-                                            onClick={() => openPredictionTester(deployment)}
-                                            disabled={isWorking}
-                                            className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                                        >
-                                            Test endpoint
-                                        </button>
-
                                     </>
-
                                 )}
 
 
-                                <button
-                                    type="button"
-                                    onClick={() => handleToggleObservability(deployment)}
-                                    disabled={isWorking}
-                                    className="rounded-lg border border-cyan-400/20 px-4 py-2.5 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-400/10 disabled:opacity-40"
-                                >
-                                    {observabilityOpen[deployment.id]
-                                        ? "Hide observability"
-                                        : "Runtime observability"}
-                                </button>
-
-
                                 {deployment.status === "configured" && (
-
                                     <button
                                         type="button"
-                                        onClick={() => void handleAction(deployment, "stop")}
+                                        onClick={() =>
+                                            void handleAction(deployment, "stop")
+                                        }
                                         disabled={isWorking}
                                         className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-400 transition hover:bg-white/5 disabled:opacity-40"
                                     >
                                         Mark stopped
                                     </button>
-
                                 )}
 
 
                                 {deployment.status === "failed" && (
-
                                     <button
                                         type="button"
-                                        onClick={() => void handleAction(deployment, "stop")}
+                                        onClick={() =>
+                                            void handleAction(deployment, "stop")
+                                        }
                                         disabled={isWorking}
                                         className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-400 transition hover:bg-white/5 disabled:opacity-40"
                                     >
                                         Clear failed state
                                     </button>
-
                                 )}
 
 
                                 {deployment.status === "stopped" && (
-
                                     <button
                                         type="button"
-                                        onClick={() => void handleAction(deployment, "delete")}
+                                        onClick={() =>
+                                            void handleAction(deployment, "delete")
+                                        }
                                         disabled={isWorking}
                                         className="rounded-lg border border-red-400/20 px-4 py-2.5 text-xs font-semibold text-red-300 transition hover:bg-red-400/10 disabled:opacity-40"
                                     >
                                         Delete
                                     </button>
-
                                 )}
 
 
                                 {isTransitioning && (
-
-                                    <span className="self-center text-xs text-amber-300">
+                                    <span className="text-xs text-amber-300">
                                         Runtime transition in progress...
                                     </span>
-
                                 )}
 
                             </div>
 
-
-                            {/* RUNTIME OBSERVABILITY */}
-
-                            {observabilityOpen[deployment.id] && (
-
-                                <div className="mt-6 space-y-5 border-t border-white/10 pt-5">
-
-                                    <div className="flex flex-wrap items-center justify-between gap-3">
-
-                                        <div>
-                                            <h5 className="font-semibold text-white">
-                                                Runtime observability
-                                            </h5>
-
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                CPU and memory metrics refresh every 5 seconds
-                                                while this panel is open.
-                                            </p>
-                                        </div>
-
-                                        <div className="flex flex-wrap gap-2">
-
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    void handleRefreshMetrics(deployment.id)
-                                                }
-                                                className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"
-                                            >
-                                                Refresh metrics
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    void handleRefreshLogs(deployment.id)
-                                                }
-                                                disabled={logsLoadingId === deployment.id}
-                                                className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5 disabled:opacity-40"
-                                            >
-                                                {logsLoadingId === deployment.id
-                                                    ? "Loading logs..."
-                                                    : "Refresh logs"}
-                                            </button>
-
-                                        </div>
-
-                                    </div>
-
-
-                                    {/* RESOURCE METRICS */}
-
-                                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-
-                                        <MetricCard
-                                            label="CPU utilization"
-                                            value={
-                                                runtimeMetrics?.cpu_percent != null
-                                                    ? `${runtimeMetrics.cpu_percent.toFixed(2)}%`
-                                                    : "—"
-                                            }
-                                        />
-
-                                        <MetricCard
-                                            label="Memory usage"
-                                            value={
-                                                runtimeMetrics
-                                                    ? `${formatBytes(runtimeMetrics.memory_usage_bytes)} / ${formatBytes(runtimeMetrics.memory_limit_bytes)}`
-                                                    : "—"
-                                            }
-                                        />
-
-                                        <MetricCard
-                                            label="Processes"
-                                            value={
-                                                runtimeMetrics?.pids_current != null
-                                                    ? `${runtimeMetrics.pids_current} / ${runtimeMetrics.pids_limit ?? "—"}`
-                                                    : "—"
-                                            }
-                                        />
-
-                                        <MetricCard
-                                            label="Network traffic"
-                                            value={
-                                                runtimeMetrics
-                                                    ? `RX ${formatBytes(runtimeMetrics.network_rx_bytes)} / TX ${formatBytes(runtimeMetrics.network_tx_bytes)}`
-                                                    : "—"
-                                            }
-                                        />
-
-                                    </div>
-
-
-                                    {/* MEMORY UTILIZATION */}
-
-                                    {runtimeMetrics?.available &&
-                                        runtimeMetrics.memory_percent != null && (
-
-                                            <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
-
-                                                <div className="flex items-center justify-between gap-3">
-
-                                                    <p className="text-xs font-medium text-slate-400">
-                                                        Memory utilization
-                                                    </p>
-
-                                                    <p className="text-xs font-semibold text-indigo-300">
-                                                        {runtimeMetrics.memory_percent.toFixed(2)}%
-                                                    </p>
-
-                                                </div>
-
-                                                <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-
-                                                    <div
-                                                        className="h-full rounded-full bg-indigo-400 transition-all duration-500"
-                                                        style={{
-                                                            width: `${Math.min(
-                                                                Math.max(runtimeMetrics.memory_percent, 0),
-                                                                100,
-                                                            )}%`,
-                                                        }}
-                                                    />
-
-                                                </div>
-
-                                            </div>
-
-                                        )}
-
-
-                                    {/* RUNTIME STATUS */}
-
-                                    <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
-
-                                        <div className="flex flex-wrap items-center justify-between gap-3">
-
-                                            <div>
-                                                <p className="text-xs text-slate-500">
-                                                    Container state
-                                                </p>
-
-                                                <p className="mt-1 text-sm font-semibold capitalize text-white">
-                                                    {runtimeMetrics?.runtime_state ?? "Not available"}
-                                                </p>
-                                            </div>
-
-                                            <div>
-                                                <p className="text-xs text-slate-500">
-                                                    Container health
-                                                </p>
-
-                                                <p className="mt-1 text-sm font-semibold capitalize text-white">
-                                                    {runtimeMetrics?.health ?? "Unknown"}
-                                                </p>
-                                            </div>
-
-                                            <div>
-                                                <p className="text-xs text-slate-500">
-                                                    Readiness
-                                                </p>
-
-                                                <p className={
-                                                    runtimeMetrics?.ready
-                                                        ? "mt-1 text-sm font-semibold text-emerald-300"
-                                                        : "mt-1 text-sm font-semibold text-amber-300"
-                                                }>
-                                                    {runtimeMetrics?.ready ? "Ready" : "Not ready"}
-                                                </p>
-                                            </div>
-
-                                            <div>
-                                                <p className="text-xs text-slate-500">
-                                                    Last sample
-                                                </p>
-
-                                                <p className="mt-1 text-xs text-slate-300">
-                                                    {runtimeMetrics?.sampled_at
-                                                        ? formatDate(runtimeMetrics.sampled_at)
-                                                        : "—"}
-                                                </p>
-                                            </div>
-
-                                        </div>
-
-                                        {!runtimeMetrics?.available && (
-                                            <p className="mt-3 text-xs text-slate-500">
-                                                Live resource metrics are available when the serving
-                                                container is running.
-                                            </p>
-                                        )}
-
-                                    </div>
-
-
-                                    {/* CONTAINER LOGS */}
-
-                                    <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
-
-                                        <div className="flex flex-wrap items-center justify-between gap-3">
-
-                                            <div>
-                                                <h6 className="text-sm font-semibold text-white">
-                                                    Container logs
-                                                </h6>
-
-                                                <p className="mt-1 text-xs text-slate-500">
-                                                    Latest 200 stdout and stderr lines, with timestamps.
-                                                </p>
-                                            </div>
-
-                                            {runtimeLogs?.retrieved_at && (
-                                                <p className="text-xs text-slate-500">
-                                                    Retrieved {formatDate(runtimeLogs.retrieved_at)}
-                                                </p>
-                                            )}
-
-                                        </div>
-
-
-                                        <div className="mt-4 max-h-96 overflow-auto rounded-lg border border-white/5 bg-black/30 p-4">
-
-                                            {runtimeLogs?.available ? (
-
-                                                <pre className="whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-slate-300">
-                                                    {runtimeLogs.logs ||
-                                                        "The container has not produced any log output yet."}
-                                                </pre>
-
-                                            ) : (
-
-                                                <p className="text-xs text-slate-500">
-                                                    No serving container logs are available yet.
-                                                    Start the deployment to generate logs.
-                                                </p>
-
-                                            )}
-
-                                        </div>
-
-
-                                        {runtimeLogs?.truncated && (
-                                            <p className="mt-2 text-xs text-amber-300">
-                                                Log output was truncated to the latest 64 KB.
-                                            </p>
-                                        )}
-
-                                    </div>
-
-                                </div>
-
-                            )}
-
-
-                            {/* PREDICTION TESTER */}
-
-                            {testDeploymentId === deployment.id && (
-
-                                <div className="mt-6 border-t border-white/10 pt-5">
-
-                                    <div className="flex flex-wrap items-center justify-between gap-3">
-
-                                        <div>
-
-                                            <h5 className="font-semibold text-white">
-                                                Test deployment endpoint
-                                            </h5>
-
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                Enter a JSON array of records using the model's original input feature names.
-                                            </p>
-
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setTestDeploymentId("");
-                                                setPredictionResult(null);
-                                            }}
-                                            className="text-xs text-slate-400 hover:text-white"
-                                        >
-                                            Close
-                                        </button>
-
-                                    </div>
-
-
-                                    <div className="mt-4 grid gap-4 lg:grid-cols-2">
-
-                                        <div>
-
-                                            <textarea
-                                                value={predictionInput}
-                                                onChange={(event) =>
-                                                    setPredictionInput(event.target.value)
-                                                }
-                                                rows={12}
-                                                spellCheck={false}
-                                                className="w-full rounded-lg border border-white/10 bg-[#080b12] p-4 font-mono text-xs leading-6 text-slate-200 outline-none focus:border-indigo-400"
-                                            />
-
-                                            <button
-                                                type="button"
-                                                onClick={() => void handlePredictionTest()}
-                                                disabled={predicting}
-                                                className="mt-3 w-full rounded-lg bg-indigo-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-40"
-                                            >
-                                                {predicting
-                                                    ? "Generating predictions..."
-                                                    : "Run deployment prediction"}
-                                            </button>
-
-                                        </div>
-
-
-                                        <div className="min-w-0">
-
-                                            {!predictionResult && (
-
-                                                <div className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-white/10 p-6 text-center">
-
-                                                    <p className="text-sm text-slate-500">
-                                                        Prediction results will appear here.
-                                                    </p>
-
-                                                </div>
-
-                                            )}
-
-
-                                            {predictionResult && (
-
-                                                <div className="space-y-4">
-
-                                                    <div className="grid grid-cols-2 gap-3">
-
-                                                        <MetricCard
-                                                            label="Rows predicted"
-                                                            value={predictionResult.rows_predicted}
-                                                        />
-
-                                                        <MetricCard
-                                                            label="Model version"
-                                                            value={predictionResult.version}
-                                                        />
-
-                                                    </div>
-
-
-                                                    <div className="max-h-80 overflow-auto rounded-lg border border-white/10 bg-[#080b12] p-4">
-
-                                                        <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6 text-slate-300">
-                                                            {JSON.stringify(
-                                                                predictionResult,
-                                                                null,
-                                                                2,
-                                                            )}
-                                                        </pre>
-
-                                                    </div>
-
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            void navigator.clipboard.writeText(
-                                                                JSON.stringify(predictionResult, null, 2),
-                                                            )
-                                                        }
-                                                        className="w-full rounded-lg border border-white/10 px-4 py-2.5 text-xs text-slate-300 transition hover:bg-white/5"
-                                                    >
-                                                        Copy JSON response
-                                                    </button>
-
-                                                </div>
-
-                                            )}
-
-                                        </div>
-
-                                    </div>
-
-                                </div>
-
-                            )}
-
-                        </div>
-
+                        </article>
                     );
-
                 })}
 
             </div>
@@ -2383,9 +1638,10 @@ export default function DeploymentsWorkspace() {
             {/* CAPACITY NOTE */}
 
             <p className="text-xs leading-5 text-slate-600">
-                Active deployments consume memory in the local API process.
-                The current runtime enforces the MAX_ACTIVE_DEPLOYMENTS limit.
-                Stopping a deployment unloads its in-memory model bundle.
+                Serving containers consume resources from the local Docker host.
+                Resource profiles enforce per-container memory, CPU, and process
+                limits. Stopping a deployment stops its serving process and
+                releases its container resources.
             </p>
 
         </section>
