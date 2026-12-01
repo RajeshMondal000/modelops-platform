@@ -1,0 +1,63 @@
+name: Serving CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "serving/**"
+      - ".github/workflows/serving-ci.yml"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "serving/**"
+      - ".github/workflows/serving-ci.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serving-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  serving:
+    name: Serving Application Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        working-directory: serving
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: serving/requirements-dev.txt
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Install serving dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Compile serving application
+        run: python -m compileall -q app
+
+      - name: Run serving tests with coverage
+        run: |
+          python -m pytest \
+            --cov=app \
+            --cov-branch \
+            --cov-report=term-missing \
+            -v

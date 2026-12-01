@@ -1,0 +1,14 @@
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.34,<1.0
+
+# MLflow model loading
+mlflow==3.18.0
+skops>=0.11,<1.0
+boto3>=1.34,<2.0
+
+# Match the versions used to create ModelOps preprocessing artifacts.
+numpy==2.5.5
+pandas==2.3.3
+scipy==1.18.1
+scikit-learn==1.9.1
+joblib==1.6.0
