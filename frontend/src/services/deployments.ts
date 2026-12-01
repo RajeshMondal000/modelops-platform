@@ -17,6 +17,10 @@ export type DeploymentStatus =
     | "stopped"
     | "failed";
 
+export type DeploymentResourceProfile =
+    | "small"
+    | "standard"
+    | "large";
 
 export interface Deployment {
     id: string;
@@ -40,6 +44,8 @@ export interface Deployment {
 
     last_error: string | null;
     endpoint_path: string | null;
+
+    resource_profile: DeploymentResourceProfile;
 }
 
 
@@ -57,6 +63,7 @@ export interface CreateDeploymentRequest {
     model_version: number;
     environment: DeploymentEnvironment;
     description?: string;
+    resource_profile: DeploymentResourceProfile;
 }
 
 

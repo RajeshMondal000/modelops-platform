@@ -24,6 +24,7 @@ import {
     type DeploymentEnvironment,
     type DeploymentHealth,
     type DeploymentPrediction,
+    type DeploymentResourceProfile
 } from "../services/deployments";
 
 
@@ -141,6 +142,9 @@ export default function DeploymentsWorkspace() {
     const [environment, setEnvironment] =
         useState<DeploymentEnvironment>("development");
     const [description, setDescription] = useState("");
+
+    const [resourceProfile, setResourceProfile] =
+        useState<DeploymentResourceProfile>("standard");
 
     const [health, setHealth] = useState<
         Record<string, DeploymentHealth>
@@ -313,10 +317,12 @@ export default function DeploymentsWorkspace() {
                 model_version: selected.version,
                 environment,
                 description: description.trim() || undefined,
+                resource_profile: resourceProfile,
             });
 
             setDeploymentName("");
             setDescription("");
+            setResourceProfile("standard");
 
             setNotice(
                 `Deployment "${result.name}" was created successfully.`,
@@ -334,7 +340,6 @@ export default function DeploymentsWorkspace() {
 
         }
     }
-
 
     // ---------------------------------------------
     // DEPLOYMENT ACTIONS
@@ -806,6 +811,42 @@ export default function DeploymentsWorkspace() {
 
                     </div>
 
+                    <div>
+                        <label
+                            htmlFor="deployment-resource-profile"
+                            className="text-sm font-medium text-slate-300"
+                        >
+                            Resource profile
+                        </label>
+
+                        <select
+                            id="deployment-resource-profile"
+                            value={resourceProfile}
+                            onChange={(event) =>
+                                setResourceProfile(
+                                    event.target.value as DeploymentResourceProfile,
+                                )
+                            }
+                            className="mt-2 w-full rounded-lg border border-white/10 bg-[#080b12] px-4 py-3 text-sm text-white outline-none focus:border-indigo-400"
+                        >
+                            <option value="small">
+                                Small — 512 MB RAM · 0.5 CPU · 64 PIDs
+                            </option>
+
+                            <option value="standard">
+                                Standard — 1 GB RAM · 1 CPU · 128 PIDs
+                            </option>
+
+                            <option value="large">
+                                Large — 2 GB RAM · 2 CPUs · 256 PIDs
+                            </option>
+                        </select>
+
+                        <p className="mt-2 text-xs text-slate-500">
+                            Resource limits are enforced on the serving container.
+                        </p>
+                    </div>
+
 
                     <div>
 
@@ -961,7 +1002,7 @@ export default function DeploymentsWorkspace() {
 
                             {/* DETAILS */}
 
-                            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                            <div className="mt-5 grid gap-4 sm:grid-cols-3">
 
                                 <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
 
@@ -973,6 +1014,28 @@ export default function DeploymentsWorkspace() {
                                         {deployment.model_uri}
                                     </p>
 
+                                </div>
+
+
+                                <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+                                    <p className="text-xs text-slate-500">
+                                        Resource allocation
+                                    </p>
+
+                                    <p className="mt-2 text-sm font-semibold text-indigo-300 capitalize">
+                                        {deployment.resource_profile}
+                                    </p>
+
+                                    <p className="mt-1 text-xs text-slate-400">
+                                        {deployment.resource_profile === "small" &&
+                                            "512 MB RAM · 0.5 CPU · 64 PIDs"}
+
+                                        {deployment.resource_profile === "standard" &&
+                                            "1 GB RAM · 1 CPU · 128 PIDs"}
+
+                                        {deployment.resource_profile === "large" &&
+                                            "2 GB RAM · 2 CPUs · 256 PIDs"}
+                                    </p>
                                 </div>
 
 
