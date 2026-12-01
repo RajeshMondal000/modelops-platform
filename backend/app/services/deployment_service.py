@@ -16,6 +16,18 @@ from app.services.registry_service import (
     validate_model_name,
 )
 
+from app.services.deployment_runtime import (
+    deployment_runtime,
+    DeploymentRuntimeCapacityError,
+    DeploymentRuntimeBusyError,
+)
+
+from app.services.inference_service import (
+    InferenceConflictError,
+    InferenceNotFoundError,
+    InferenceUnavailableError,
+)
+
 
 logger = logging.getLogger("modelops.deployments")
 
@@ -286,12 +298,6 @@ def stop_deployment(
     db: Session,
     deployment_id: str,
 ) -> Deployment:
-    """
-    Disable a configured deployment definition.
-
-    Stage 2B will connect this lifecycle operation to the
-    actual serving runtime.
-    """
 
     deployment = get_deployment(
         db,
@@ -299,29 +305,34 @@ def stop_deployment(
     )
 
     if deployment.status == "stopped":
+        deployment_runtime.deactivate(deployment.id)
         return deployment
 
-    if deployment.status != "configured":
-
+    if deployment.status in {"starting", "stopping"}:
         raise DeploymentConflictError(
             f"Cannot stop a deployment in state '{deployment.status}'."
         )
 
-    now = datetime.now(timezone.utc)
-
-    deployment.status = "stopped"
-    deployment.stopped_at = now
-    deployment.updated_at = now
+    deployment.status = "stopping"
+    deployment.updated_at = datetime.now(timezone.utc)
 
     try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
+    deployment_runtime.deactivate(deployment.id)
+
+    deployment.status = "stopped"
+    deployment.stopped_at = datetime.now(timezone.utc)
+    deployment.updated_at = datetime.now(timezone.utc)
+
+    try:
         db.commit()
         db.refresh(deployment)
-
         return deployment
-
     except Exception:
-
         db.rollback()
         raise
 
@@ -351,6 +362,7 @@ def delete_deployment(
 
     try:
 
+        deployment_runtime.deactivate(deployment.id)
         db.delete(deployment)
         db.commit()
 
@@ -363,4 +375,212 @@ def delete_deployment(
         "success": True,
         "deployment_id": deployment_id,
         "message": "Deployment definition deleted.",
+    }
+
+def _mark_deployment_failed(
+    db: Session,
+    deployment: Deployment,
+    message: str,
+) -> None:
+
+    deployment_runtime.deactivate(deployment.id)
+
+    deployment.status = "failed"
+    deployment.last_error = message[:2000]
+    deployment.updated_at = datetime.now(timezone.utc)
+
+    try:
+        db.commit()
+        db.refresh(deployment)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def start_deployment(
+    db: Session,
+    deployment_id: str,
+    force: bool = False,
+) -> Deployment:
+
+    deployment = get_deployment(
+        db,
+        deployment_id,
+    )
+
+    if deployment.status in {"starting", "stopping"}:
+        raise DeploymentConflictError(
+            f"Cannot start a deployment in state '{deployment.status}'."
+        )
+
+    if (
+        deployment.status == "running"
+        and deployment_runtime.is_active(deployment.id)
+        and not force
+    ):
+        return deployment
+
+    if force:
+        deployment_runtime.deactivate(deployment.id)
+
+    deployment.status = "starting"
+    deployment.last_error = None
+    deployment.updated_at = datetime.now(timezone.utc)
+
+    try:
+        db.commit()
+        db.refresh(deployment)
+    except Exception:
+        db.rollback()
+        raise
+
+    try:
+
+        deployment_runtime.activate(
+            deployment_id=deployment.id,
+            model_name=deployment.model_name,
+            model_version=deployment.model_version,
+        )
+
+    except DeploymentRuntimeCapacityError as exc:
+
+        _mark_deployment_failed(db, deployment, str(exc))
+
+        raise DeploymentConflictError(str(exc)) from exc
+
+    except DeploymentRuntimeBusyError as exc:
+
+        _mark_deployment_failed(db, deployment, str(exc))
+
+        raise DeploymentConflictError(str(exc)) from exc
+
+    except InferenceNotFoundError as exc:
+
+        _mark_deployment_failed(db, deployment, str(exc))
+
+        raise DeploymentNotFoundError(str(exc)) from exc
+
+    except InferenceConflictError as exc:
+
+        _mark_deployment_failed(db, deployment, str(exc))
+
+        raise DeploymentConflictError(str(exc)) from exc
+
+    except InferenceUnavailableError as exc:
+
+        _mark_deployment_failed(db, deployment, str(exc))
+
+        raise DeploymentUnavailableError(str(exc)) from exc
+
+    except Exception as exc:
+
+        logger.exception(
+            "Activation failed for deployment %s",
+            deployment.id,
+        )
+
+        message = (
+            "Model activation failed. Check the API, MLflow, "
+            "and object-storage logs."
+        )
+
+        _mark_deployment_failed(db, deployment, message)
+
+        raise DeploymentUnavailableError(message) from exc
+
+    deployment.status = "running"
+    deployment.started_at = datetime.now(timezone.utc)
+    deployment.stopped_at = None
+    deployment.last_error = None
+    deployment.updated_at = datetime.now(timezone.utc)
+
+    try:
+        db.commit()
+        db.refresh(deployment)
+        return deployment
+
+    except Exception:
+        db.rollback()
+        deployment_runtime.deactivate(deployment.id)
+        raise
+
+
+def restart_deployment(
+    db: Session,
+    deployment_id: str,
+) -> Deployment:
+
+    return start_deployment(
+        db=db,
+        deployment_id=deployment_id,
+        force=True,
+    )
+
+def recover_deployment_runtimes(db: Session) -> dict:
+
+    interrupted = db.scalars(
+        select(Deployment).where(
+            Deployment.status.in_([
+                "starting",
+                "running",
+                "stopping",
+            ])
+        )
+    ).all()
+
+    recovered = 0
+    failed = 0
+    stopped = 0
+
+    for deployment in interrupted:
+
+        now = datetime.now(timezone.utc)
+
+        if deployment.status == "stopping":
+            deployment_runtime.deactivate(deployment.id)
+            deployment.status = "stopped"
+            deployment.stopped_at = now
+            deployment.updated_at = now
+            stopped += 1
+            continue
+
+        try:
+            deployment_runtime.activate(
+                deployment_id=deployment.id,
+                model_name=deployment.model_name,
+                model_version=deployment.model_version,
+            )
+
+            deployment.status = "running"
+            deployment.started_at = now
+            deployment.last_error = None
+            deployment.updated_at = now
+            recovered += 1
+
+        except Exception as exc:
+
+            logger.exception(
+                "Could not recover deployment %s",
+                deployment.id,
+            )
+
+            deployment_runtime.deactivate(deployment.id)
+            deployment.status = "failed"
+            deployment.last_error = (
+                "Runtime recovery failed. Check the API, MLflow, "
+                "and object-storage logs."
+            )
+            deployment.updated_at = now
+            failed += 1
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "recovered": recovered,
+        "failed": failed,
+        "stopped": stopped,
     }

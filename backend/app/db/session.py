@@ -1,7 +1,7 @@
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -41,6 +41,8 @@ def initialize_database() -> None:
 
     from app.models.deployment import Deployment  # noqa: F401
 
+    migrate_deployment_runtime_columns()
+
     Base.metadata.create_all(bind=engine)
 
 
@@ -53,3 +55,37 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+def migrate_deployment_runtime_columns() -> None:
+    from app.models.deployment import Deployment
+
+    table = Deployment.__table__
+
+    required_columns = [
+        table.c.started_at,
+        table.c.last_error,
+    ]
+
+    with engine.begin() as connection:
+        inspector = inspect(connection)
+
+        if "deployments" not in inspector.get_table_names():
+            return
+
+        existing_columns = {
+            column["name"]
+            for column in inspector.get_columns("deployments")
+        }
+
+        for column in required_columns:
+            if column.name in existing_columns:
+                continue
+
+            sql_type = column.type.compile(
+                dialect=connection.dialect
+            )
+
+            connection.exec_driver_sql(
+                f"ALTER TABLE deployments "
+                f"ADD COLUMN {column.name} {sql_type}"
+            )

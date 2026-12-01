@@ -1,5 +1,9 @@
 from datetime import datetime
 from typing import Literal
+from typing import Any
+from pydantic import computed_field, field_validator
+
+from app.schemas.inference import PredictionRequest, PredictionResponse
 
 from pydantic import (
     BaseModel,
@@ -16,7 +20,11 @@ DeploymentEnvironment = Literal[
 
 DeploymentStatus = Literal[
     "configured",
+    "starting",
+    "running",
+    "stopping",
     "stopped",
+    "failed",
 ]
 
 
@@ -48,12 +56,9 @@ class DeploymentCreateRequest(BaseModel):
 
 class DeploymentResponse(BaseModel):
 
-    model_config = ConfigDict(
-        from_attributes=True,
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     id: str
-
     name: str
 
     model_name: str
@@ -69,8 +74,44 @@ class DeploymentResponse(BaseModel):
 
     created_at: datetime
     updated_at: datetime
+    started_at: datetime | None
     stopped_at: datetime | None
+    last_error: str | None
 
+    @computed_field
+    @property
+    def endpoint_path(self) -> str | None:
+        if self.status != "running":
+            return None
+
+        return f"/api/v1/deployments/{self.id}/predict"
+
+class DeploymentPredictionRequest(BaseModel):
+
+    records: list[dict[str, Any]] = Field(
+        min_length=1,
+        max_length=500,
+    )
+
+    @field_validator("records")
+    @classmethod
+    def validate_records(cls, records):
+        # Reuse the existing inference request validation.
+        return PredictionRequest(records=records).records
+
+
+class DeploymentPredictionResponse(PredictionResponse):
+
+    deployment_id: str
+    deployment_name: str
+
+
+class DeploymentHealthResponse(BaseModel):
+
+    deployment_id: str
+    status: DeploymentStatus
+    ready: bool
+    endpoint_path: str | None
 
 class DeploymentListResponse(BaseModel):
 

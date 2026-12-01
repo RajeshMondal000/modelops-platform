@@ -12,7 +12,7 @@ from app.api.routes.runtime import router as runtime_router
 
 from app.auth.dependencies import auth_manager
 from app.core.config import settings
-from app.db.session import initialize_database
+from app.db.session import (initialize_database, SessionLocal, )
 from app.services.storage import ensure_dataset_directory
 from app.api.routes.training import router as training_router
 from app.api.routes.inference import router as inference_router
@@ -22,6 +22,9 @@ from app.api.routes.preprocessing import router as preprocessing_router
 from app.api.routes.monitoring import router as monitoring_router
 
 from app.api.routes.deployments import router as deployments_router
+from app.services.deployment_service import (
+    recover_deployment_runtimes,
+)
 
 logger = logging.getLogger("modelops.runtime")
 
@@ -32,6 +35,14 @@ async def lifespan(app: FastAPI):
     # Initialize persistent dataset metadata and file storage.
     initialize_database()
     ensure_dataset_directory()
+
+    with SessionLocal() as db:
+        recovery_result = recover_deployment_runtimes(db)
+
+    logger.info(
+        "Deployment runtime recovery: %s",
+        recovery_result,
+    )
 
     # Generate a fresh pairing code every time the runtime starts.
     pairing_code = auth_manager.start()

@@ -374,3 +374,250 @@ def test_deployment_validates_input(
     )
 
     assert invalid_version.status_code == 422
+
+from app.services.deployment_runtime import deployment_runtime
+from app.services.inference_service import InferenceUnavailableError
+
+
+def patch_deployment_runtime(monkeypatch):
+    active = {}
+    activations = []
+
+    def activate(deployment_id, model_name, model_version):
+        activations.append(
+            (deployment_id, model_name, model_version)
+        )
+        bundle = (object(), {"preprocessor": object()})
+        active[deployment_id] = bundle
+        return bundle
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "activate",
+        activate,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "get_bundle",
+        lambda deployment_id: active.get(deployment_id),
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "is_active",
+        lambda deployment_id: deployment_id in active,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "deactivate",
+        lambda deployment_id: active.pop(deployment_id, None) is not None,
+    )
+
+    return active, activations
+
+
+def test_deployment_start_health_prediction_and_stop(
+    runtime_client,
+    allowed_origin,
+    monkeypatch,
+):
+    client, pairing_code = runtime_client
+
+    headers = authenticate(
+        client,
+        pairing_code,
+        allowed_origin,
+    )
+
+    mock_mlflow(monkeypatch)
+
+    created = create_deployment(
+        client,
+        headers,
+        name="titanic-serving",
+    )
+
+    assert created.status_code == 201
+
+    deployment_id = created.json()["id"]
+
+    active, activations = patch_deployment_runtime(monkeypatch)
+
+    # Inference is not available before activation.
+    before_start = client.post(
+        f"/api/v1/deployments/{deployment_id}/predict",
+        headers=headers,
+        json={"records": [{"feature": 1}]},
+    )
+
+    assert before_start.status_code == 409
+
+    # Start the deployment.
+    started = client.post(
+        f"/api/v1/deployments/{deployment_id}/start",
+        headers=headers,
+    )
+
+    assert started.status_code == 200
+
+    deployment = started.json()
+
+    assert deployment["status"] == "running"
+    assert deployment["started_at"] is not None
+    assert deployment["last_error"] is None
+
+    assert deployment["endpoint_path"] == (
+        f"/api/v1/deployments/{deployment_id}/predict"
+    )
+
+    assert activations == [
+        (deployment_id, "test-model", "1")
+    ]
+
+    # Health should report a loaded deployment.
+    health = client.get(
+        f"/api/v1/deployments/{deployment_id}/health",
+        headers=headers,
+    )
+
+    assert health.status_code == 200
+    assert health.json()["ready"] is True
+
+    # Mock only the prediction function. The route still exercises
+    # deployment lookup, runtime bundle selection, and response schema.
+    prediction_calls = []
+
+    def fake_predict_records(**kwargs):
+        prediction_calls.append(kwargs)
+
+        return {
+            "model_name": "test-model",
+            "version": "1",
+            "alias": None,
+            "task_type": "classification",
+            "target_column": "Survived",
+            "rows_predicted": 1,
+            "predictions": [
+                {
+                    "prediction": 1,
+                    "probabilities": None,
+                }
+            ],
+        }
+
+    monkeypatch.setattr(
+        "app.api.routes.deployments.predict_records",
+        fake_predict_records,
+    )
+
+    prediction = client.post(
+        f"/api/v1/deployments/{deployment_id}/predict",
+        headers=headers,
+        json={
+            "records": [
+                {"feature": 1}
+            ]
+        },
+    )
+
+    assert prediction.status_code == 200
+
+    result = prediction.json()
+
+    assert result["deployment_id"] == deployment_id
+    assert result["deployment_name"] == "titanic-serving"
+    assert result["version"] == "1"
+    assert result["rows_predicted"] == 1
+
+    assert prediction_calls[0]["version"] == 1
+    assert prediction_calls[0]["alias"] is None
+    assert prediction_calls[0]["preloaded_bundle"] == active[deployment_id]
+
+    # Stop unloads the runtime bundle.
+    stopped = client.post(
+        f"/api/v1/deployments/{deployment_id}/stop",
+        headers=headers,
+    )
+
+    assert stopped.status_code == 200
+    assert stopped.json()["status"] == "stopped"
+    assert deployment_id not in active
+
+    health_after_stop = client.get(
+        f"/api/v1/deployments/{deployment_id}/health",
+        headers=headers,
+    )
+
+    assert health_after_stop.status_code == 200
+    assert health_after_stop.json()["ready"] is False
+
+
+def test_failed_deployment_can_be_stopped_and_deleted(
+    runtime_client,
+    allowed_origin,
+    monkeypatch,
+):
+    client, pairing_code = runtime_client
+
+    headers = authenticate(
+        client,
+        pairing_code,
+        allowed_origin,
+    )
+
+    mock_mlflow(monkeypatch)
+
+    created = create_deployment(
+        client,
+        headers,
+        name="failed-serving",
+    )
+
+    assert created.status_code == 201
+
+    deployment_id = created.json()["id"]
+
+    def fail_activation(**kwargs):
+        raise InferenceUnavailableError(
+            "Model artifacts are unavailable."
+        )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "activate",
+        fail_activation,
+    )
+
+    started = client.post(
+        f"/api/v1/deployments/{deployment_id}/start",
+        headers=headers,
+    )
+
+    assert started.status_code == 503
+
+    details = client.get(
+        f"/api/v1/deployments/{deployment_id}",
+        headers=headers,
+    )
+
+    assert details.status_code == 200
+    assert details.json()["status"] == "failed"
+    assert details.json()["last_error"] is not None
+
+    stopped = client.post(
+        f"/api/v1/deployments/{deployment_id}/stop",
+        headers=headers,
+    )
+
+    assert stopped.status_code == 200
+    assert stopped.json()["status"] == "stopped"
+
+    deleted = client.delete(
+        f"/api/v1/deployments/{deployment_id}",
+        headers=headers,
+    )
+
+    assert deleted.status_code == 200
+    assert deleted.json()["success"] is True

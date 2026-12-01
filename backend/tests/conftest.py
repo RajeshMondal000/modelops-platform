@@ -15,6 +15,7 @@ from app.db.session import get_db
 from app.main import app
 from app.models.dataset import Dataset  # noqa: F401
 from app.models.deployment import Deployment  # noqa: F401
+from app.services.deployment_runtime import deployment_runtime
 
 @pytest.fixture
 def runtime_client(
@@ -51,6 +52,13 @@ def runtime_client(
         expire_on_commit=False,
     )
 
+    monkeypatch.setattr(
+        "app.main.SessionLocal",
+        TestingSessionLocal,
+    )
+
+    deployment_runtime.clear()
+
     Base.metadata.create_all(bind=test_engine)
 
     def override_get_db():
@@ -82,6 +90,7 @@ def runtime_client(
 
         Base.metadata.drop_all(bind=test_engine)
         test_engine.dispose()
+        deployment_runtime.clear()
 
 
 @pytest.fixture

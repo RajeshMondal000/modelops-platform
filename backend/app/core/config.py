@@ -58,6 +58,12 @@ class Settings(BaseSettings):
         le=31536000,
     )
 
+    max_active_deployments: int = Field(
+        default=4,
+        ge=1,
+        le=32,
+    )
+
     @property
     def allowed_origins(self) -> list[str]:
         return [

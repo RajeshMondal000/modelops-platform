@@ -92,6 +92,16 @@ class Deployment(Base):
         nullable=True,
     )
 
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    last_error: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
     __table_args__ = (
         UniqueConstraint(
             "name_key",
