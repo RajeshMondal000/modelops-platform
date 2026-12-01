@@ -305,7 +305,21 @@ def stop_deployment(
     )
 
     if deployment.status == "stopped":
-        deployment_runtime.deactivate(deployment.id)
+        try:
+            deployment_runtime.deactivate(deployment.id)
+        except InferenceConflictError as exc:
+            deployment.status = "failed"
+            deployment.last_error = str(exc)[:2000]
+            deployment.updated_at = datetime.now(timezone.utc)
+            db.commit()
+            raise DeploymentConflictError(str(exc)) from exc
+        except InferenceUnavailableError as exc:
+            deployment.status = "failed"
+            deployment.last_error = str(exc)[:2000]
+            deployment.updated_at = datetime.now(timezone.utc)
+            db.commit()
+            raise DeploymentUnavailableError(str(exc)) from exc
+
         return deployment
 
     if deployment.status in {"starting", "stopping"}:
@@ -322,7 +336,20 @@ def stop_deployment(
         db.rollback()
         raise
 
-    deployment_runtime.deactivate(deployment.id)
+    try:
+        deployment_runtime.deactivate(deployment.id)
+    except InferenceConflictError as exc:
+        deployment.status = "failed"
+        deployment.last_error = str(exc)[:2000]
+        deployment.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        raise DeploymentConflictError(str(exc)) from exc
+    except InferenceUnavailableError as exc:
+        deployment.status = "failed"
+        deployment.last_error = str(exc)[:2000]
+        deployment.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        raise DeploymentUnavailableError(str(exc)) from exc
 
     deployment.status = "stopped"
     deployment.stopped_at = datetime.now(timezone.utc)
@@ -361,8 +388,13 @@ def delete_deployment(
         )
 
     try:
+        try:
+            deployment_runtime.remove(deployment.id)
+        except InferenceConflictError as exc:
+            raise DeploymentConflictError(str(exc)) from exc
+        except InferenceUnavailableError as exc:
+            raise DeploymentUnavailableError(str(exc)) from exc
 
-        deployment_runtime.deactivate(deployment.id)
         db.delete(deployment)
         db.commit()
 
@@ -377,13 +409,21 @@ def delete_deployment(
         "message": "Deployment definition deleted.",
     }
 
+
 def _mark_deployment_failed(
     db: Session,
     deployment: Deployment,
     message: str,
 ) -> None:
 
-    deployment_runtime.deactivate(deployment.id)
+    try:
+        deployment_runtime.deactivate(deployment.id)
+    except Exception:
+        # Persist the failed state even if the controller is temporarily down.
+        logger.exception(
+            "Could not stop serving container for failed deployment %s",
+            deployment.id,
+        )
 
     deployment.status = "failed"
     deployment.last_error = message[:2000]
@@ -515,6 +555,7 @@ def restart_deployment(
         force=True,
     )
 
+
 def recover_deployment_runtimes(db: Session) -> dict:
 
     interrupted = db.scalars(
@@ -536,11 +577,25 @@ def recover_deployment_runtimes(db: Session) -> dict:
         now = datetime.now(timezone.utc)
 
         if deployment.status == "stopping":
-            deployment_runtime.deactivate(deployment.id)
-            deployment.status = "stopped"
-            deployment.stopped_at = now
-            deployment.updated_at = now
-            stopped += 1
+            try:
+                deployment_runtime.deactivate(deployment.id)
+                deployment.status = "stopped"
+                deployment.stopped_at = now
+                deployment.last_error = None
+                deployment.updated_at = now
+                stopped += 1
+            except Exception:
+                logger.exception(
+                    "Could not finish stopping deployment %s",
+                    deployment.id,
+                )
+                deployment.status = "failed"
+                deployment.last_error = (
+                    "Could not complete runtime recovery while stopping. "
+                    "Check the serving controller and container state."
+                )
+                deployment.updated_at = now
+                failed += 1
             continue
 
         try:

@@ -8,6 +8,13 @@ from fastapi import (
     status,
 )
 
+import logging
+from time import perf_counter
+
+import pandas as pd
+
+from app.services.monitoring_service import persist_prediction_batch
+
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_runtime_auth
@@ -62,7 +69,7 @@ DeploymentStatus = Literal[
     "stopped",
     "failed",
 ]
-
+logger = logging.getLogger("modelops.deployment_routes")
 
 @router.post(
     "",
@@ -295,35 +302,59 @@ def predict_with_deployment(
                 detail="The deployment is not running.",
             )
 
-        bundle = deployment_runtime.get_bundle(
-            deployment.id
-        )
-
-        # Recover the in-memory model if runtime state was lost.
-        if bundle is None:
+        # Reconcile a stale database state before accepting a prediction.
+        if not deployment_runtime.is_active(deployment.id):
             deployment = start_deployment_service(
                 db=db,
                 deployment_id=deployment.id,
             )
 
-            bundle = deployment_runtime.get_bundle(
-                deployment.id
-            )
-
-        if bundle is None:
-            raise HTTPException(
-                status_code=503,
-                detail="The deployment model is not loaded.",
-            )
-
-        result = predict_records(
-            model_name=deployment.model_name,
+        result, latency_ms = deployment_runtime.predict(
+            deployment_id=deployment.id,
             records=payload.records,
-            version=int(deployment.model_version),
-            alias=None,
-            db=db,
-            preloaded_bundle=bundle,
         )
+
+        # The serving container returns transformed features only for
+        # internal monitoring. Never return those fields to the frontend.
+        monitoring = result.pop("monitoring", None)
+        if isinstance(monitoring, dict):
+            feature_columns = monitoring.get("feature_columns")
+            feature_rows = monitoring.get("feature_rows")
+
+            if (
+                isinstance(feature_columns, list)
+                and feature_columns
+                and isinstance(feature_rows, list)
+                and len(feature_rows) == result.get("rows_predicted")
+            ):
+                try:
+                    transformed_features = pd.DataFrame(
+                        feature_rows,
+                        columns=feature_columns,
+                        dtype="float64",
+                    )
+                    persist_prediction_batch(
+                        db=db,
+                        model_name=deployment.model_name,
+                        model_version=str(deployment.model_version),
+                        alias=None,
+                        task_type=result["task_type"],
+                        target_column=result["target_column"],
+                        transformed_features=transformed_features,
+                        prediction_results=result["predictions"],
+                        latency_ms=latency_ms,
+                    )
+                except Exception:
+                    # Monitoring must not turn successful inference into failure.
+                    logger.exception(
+                        "Prediction succeeded, but deployment telemetry could not be persisted for %s.",
+                        deployment.id,
+                    )
+            else:
+                logger.warning(
+                    "Serving container returned incomplete telemetry for deployment %s.",
+                    deployment.id,
+                )
 
         return {
             **result,
@@ -387,6 +418,8 @@ def stop_deployment(
             status_code=404,
             detail=str(exc),
         ) from exc
+    except DeploymentUnavailableError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
 
 
 @router.delete(

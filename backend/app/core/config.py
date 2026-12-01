@@ -47,6 +47,30 @@ class Settings(BaseSettings):
         gt=0,
     )
 
+    # Container-isolated serving
+    serving_controller_url: str = "http://serving-controller:8100"
+    serving_controller_token: str = ""
+    serving_controller_timeout_seconds: float = Field(
+        default=15.0,
+        gt=0,
+        le=120,
+    )
+    serving_readiness_timeout_seconds: int = Field(
+        default=180,
+        ge=10,
+        le=900,
+    )
+    serving_readiness_poll_interval_seconds: float = Field(
+        default=2.0,
+        gt=0,
+        le=15,
+    )
+    serving_prediction_timeout_seconds: float = Field(
+        default=120.0,
+        gt=0,
+        le=900,
+    )
+
     model_config = SettingsConfigDict(
         extra="ignore",
         case_sensitive=False,

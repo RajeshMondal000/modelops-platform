@@ -189,6 +189,8 @@ class PredictionResponse(BaseModel):
 
     predictions: list[PredictionItem]
 
+    monitoring: dict[str, Any] | None = None
+
 
 class ServingHealthResponse(BaseModel):
 
@@ -656,6 +658,15 @@ def predict_with_bundle(
 
         results.append(item)
 
+    feature_values = transformed_features.to_numpy(dtype="float64")
+    feature_rows = [
+        [
+            float(value) if np.isfinite(value) else None
+            for value in row
+        ]
+        for row in feature_values
+    ]
+
     return {
         "model_name": bundle.model_name,
         "version": bundle.model_version,
@@ -664,6 +675,10 @@ def predict_with_bundle(
         "target_column": bundle.target_column,
         "rows_predicted": len(results),
         "predictions": results,
+        "monitoring": {
+            "feature_columns": output_columns,
+            "feature_rows": feature_rows,
+        },
     }
 
 
