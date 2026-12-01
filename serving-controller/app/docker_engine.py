@@ -121,6 +121,47 @@ class DockerEngineClient:
         )
         return response.json()
 
+    async def get_container_stats(
+        self,
+        container_name: str,
+    ) -> dict[str, Any]:
+        response = await self._request(
+            "GET",
+            f"{self._container_path(container_name)}/stats",
+            params={"stream": "false"},
+        )
+
+        payload = response.json()
+
+        if not isinstance(payload, dict):
+            raise DockerEngineError(
+                502,
+                "Docker Engine returned invalid container statistics.",
+            )
+
+        return payload
+
+    async def get_container_logs(
+        self,
+        container_name: str,
+        tail: int = 200,
+    ) -> bytes:
+        if not 1 <= tail <= 500:
+            raise ValueError("Log tail must be between 1 and 500.")
+
+        response = await self._request(
+            "GET",
+            f"{self._container_path(container_name)}/logs",
+            params={
+                "stdout": "1",
+                "stderr": "1",
+                "timestamps": "1",
+                "tail": str(tail),
+            },
+        )
+
+        return response.content
+
     async def list_containers(self) -> list[dict[str, Any]]:
         filters = {
             "label": [

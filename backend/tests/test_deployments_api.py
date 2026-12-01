@@ -738,3 +738,108 @@ def test_concurrent_start_does_not_mark_deployment_failed(
 
     assert details.status_code == 200
     assert details.json()["status"] == "starting"
+
+def test_deployment_observability_metrics_and_logs(
+    runtime_client,
+    allowed_origin,
+    monkeypatch,
+):
+    client, pairing_code = runtime_client
+
+    headers = authenticate(
+        client,
+        pairing_code,
+        allowed_origin,
+    )
+
+    mock_mlflow(monkeypatch)
+
+    created = create_deployment(
+        client,
+        headers,
+        name="observability-test",
+        resource_profile="small",
+    )
+
+    assert created.status_code == 201
+
+    deployment_id = created.json()["id"]
+
+    metrics_payload = {
+        "deployment_id": deployment_id,
+        "available": True,
+        "sampled_at": "2026-12-01T12:00:00+00:00",
+        "runtime_state": "running",
+        "health": "healthy",
+        "ready": True,
+        "resource_profile": "small",
+        "cpu_percent": 24.5,
+        "memory_usage_bytes": 64 * 1024 * 1024,
+        "memory_limit_bytes": 512 * 1024 * 1024,
+        "memory_percent": 12.5,
+        "pids_current": 8,
+        "pids_limit": 64,
+        "network_rx_bytes": 1024,
+        "network_tx_bytes": 2048,
+    }
+
+    logs_payload = {
+        "deployment_id": deployment_id,
+        "available": True,
+        "tail": 200,
+        "logs": "2026-12-01T12:00:00Z Model loaded successfully.\n",
+        "truncated": False,
+        "retrieved_at": "2026-12-01T12:00:01+00:00",
+    }
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "get_metrics",
+        lambda requested_id: metrics_payload,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "get_logs",
+        lambda requested_id, tail=200: {
+            **logs_payload,
+            "tail": tail,
+        },
+    )
+
+    metrics = client.get(
+        f"/api/v1/deployments/{deployment_id}/metrics",
+        headers=headers,
+    )
+
+    assert metrics.status_code == 200
+
+    metrics_result = metrics.json()
+
+    assert metrics_result["deployment_id"] == deployment_id
+    assert metrics_result["deployment_status"] == "configured"
+    assert metrics_result["cpu_percent"] == 24.5
+    assert metrics_result["memory_percent"] == 12.5
+    assert metrics_result["pids_current"] == 8
+
+    logs = client.get(
+        f"/api/v1/deployments/{deployment_id}/logs?tail=100",
+        headers=headers,
+    )
+
+    assert logs.status_code == 200
+
+    logs_result = logs.json()
+
+    assert logs_result["deployment_id"] == deployment_id
+    assert logs_result["deployment_status"] == "configured"
+    assert logs_result["tail"] == 100
+    assert "Model loaded successfully." in logs_result["logs"]
+
+    # The API must reject log requests above the configured maximum.
+    invalid_tail = client.get(
+        f"/api/v1/deployments/{deployment_id}/logs?tail=501",
+        headers=headers,
+    )
+
+    assert invalid_tail.status_code == 422

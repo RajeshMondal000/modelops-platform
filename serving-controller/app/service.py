@@ -3,7 +3,202 @@ from uuid import UUID
 
 from app import config
 from app.docker_engine import DockerEngineClient, DockerEngineError
+from datetime import datetime, timezone
 
+MAX_LOG_RESPONSE_BYTES = 64 * 1024
+MAX_LOG_TAIL = 500
+
+
+def _to_int(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def decode_docker_log_stream(raw: bytes) -> str:
+    """
+    Decode Docker's multiplexed stdout/stderr stream.
+
+    Docker uses an 8-byte frame header:
+        byte 0: stream type
+        bytes 1-3: reserved
+        bytes 4-7: payload length (big-endian)
+    """
+
+    if not raw:
+        return ""
+
+    chunks: list[bytes] = []
+    offset = 0
+
+    while offset < len(raw):
+        if offset + 8 > len(raw):
+            # Not a valid multiplexed response; use raw text fallback.
+            return raw.decode("utf-8", errors="replace")
+
+        header = raw[offset:offset + 8]
+
+        stream_type = header[0]
+        reserved = header[1:4]
+
+        if stream_type not in {1, 2, 3} or reserved != b"\x00\x00\x00":
+            return raw.decode("utf-8", errors="replace")
+
+        payload_size = int.from_bytes(
+            header[4:8],
+            byteorder="big",
+        )
+
+        payload_start = offset + 8
+        payload_end = payload_start + payload_size
+
+        if payload_end > len(raw):
+            return raw.decode("utf-8", errors="replace")
+
+        chunks.append(raw[payload_start:payload_end])
+        offset = payload_end
+
+    return b"".join(chunks).decode(
+        "utf-8",
+        errors="replace",
+    )
+
+
+def calculate_container_metrics(
+    stats: dict[str, Any],
+    inspect: dict[str, Any],
+    deployment_id: str,
+) -> dict[str, Any]:
+    """
+    Convert a Docker stats snapshot into a stable ModelOps metrics payload.
+    """
+
+    state_data = inspect.get("State") or {}
+    health_data = state_data.get("Health") or {}
+    host_config = inspect.get("HostConfig") or {}
+    labels = (
+        inspect.get("Config", {}).get("Labels")
+        or {}
+    )
+
+    state = str(state_data.get("Status") or "unknown")
+    health = health_data.get("Status")
+
+    resource_profile = labels.get(
+        "com.modelops.resource_profile",
+        "standard",
+    )
+
+    profile = config.RESOURCE_PROFILES.get(
+        resource_profile,
+        config.RESOURCE_PROFILES["standard"],
+    )
+
+    memory_stats = stats.get("memory_stats") or {}
+    memory_breakdown = memory_stats.get("stats") or {}
+
+    configured_memory_limit = _to_int(
+        host_config.get("Memory")
+        or profile["memory_bytes"]
+    )
+
+    memory_limit = configured_memory_limit
+
+    raw_memory_usage = _to_int(
+        memory_stats.get("usage")
+    )
+
+    cache_bytes = _to_int(
+        memory_breakdown.get(
+            "inactive_file",
+            memory_breakdown.get(
+                "total_inactive_file",
+                memory_breakdown.get("cache", 0),
+            ),
+        )
+    )
+
+    memory_usage = max(
+        0,
+        raw_memory_usage - cache_bytes,
+    )
+
+    memory_percent = None
+
+    if memory_limit > 0:
+        memory_percent = round(
+            memory_usage / memory_limit * 100,
+            2,
+        )
+
+    # Calculate CPU usage using the current and previous Docker snapshots.
+    current_cpu = stats.get("cpu_stats") or {}
+    previous_cpu = stats.get("precpu_stats") or {}
+
+    current_cpu_usage = current_cpu.get("cpu_usage") or {}
+    previous_cpu_usage = previous_cpu.get("cpu_usage") or {}
+
+    cpu_delta = (
+        _to_int(current_cpu_usage.get("total_usage"))
+        - _to_int(previous_cpu_usage.get("total_usage"))
+    )
+
+    system_delta = (
+        _to_int(current_cpu.get("system_cpu_usage"))
+        - _to_int(previous_cpu.get("system_cpu_usage"))
+    )
+
+    online_cpus = _to_int(current_cpu.get("online_cpus"))
+
+    if online_cpus <= 0:
+        online_cpus = len(
+            current_cpu_usage.get("percpu_usage") or []
+        ) or 1
+
+    cpu_percent = None
+
+    if cpu_delta >= 0 and system_delta > 0:
+        cpu_percent = round(
+            (cpu_delta / system_delta) * online_cpus * 100,
+            2,
+        )
+
+    pids_stats = stats.get("pids_stats") or {}
+
+    pids_current = pids_stats.get("current")
+    if pids_current is not None:
+        pids_current = _to_int(pids_current)
+
+    pids_limit = _to_int(
+        host_config.get("PidsLimit")
+        or profile["pids_limit"]
+    )
+
+    network_rx_bytes = 0
+    network_tx_bytes = 0
+
+    for network in (stats.get("networks") or {}).values():
+        network_rx_bytes += _to_int(network.get("rx_bytes"))
+        network_tx_bytes += _to_int(network.get("tx_bytes"))
+
+    return {
+        "deployment_id": deployment_id,
+        "available": state == "running",
+        "sampled_at": datetime.now(timezone.utc).isoformat(),
+        "runtime_state": state,
+        "health": health,
+        "ready": state == "running" and health == "healthy",
+        "resource_profile": resource_profile,
+        "cpu_percent": cpu_percent,
+        "memory_usage_bytes": memory_usage,
+        "memory_limit_bytes": memory_limit,
+        "memory_percent": memory_percent,
+        "pids_current": pids_current,
+        "pids_limit": pids_limit,
+        "network_rx_bytes": network_rx_bytes,
+        "network_tx_bytes": network_tx_bytes,
+    }
 
 class ControllerNotFoundError(RuntimeError):
     pass
@@ -331,3 +526,116 @@ async def delete_container(
     except DockerEngineError as exc:
         if exc.status_code != 404:
             raise ControllerUnavailableError(str(exc)) from exc
+
+
+async def get_container_metrics(
+    engine: DockerEngineClient,
+    deployment_id: UUID,
+) -> dict[str, Any]:
+    deployment_id_text = str(deployment_id)
+
+    inspect = await _inspect_owned(
+        engine,
+        deployment_id_text,
+    )
+
+    state = (
+        inspect.get("State", {}).get("Status")
+        or "unknown"
+    )
+
+    if state != "running":
+        # A stopped container has no meaningful current CPU snapshot.
+        # Preserve its configured allocation information.
+        container = serialize_container(
+            inspect,
+            deployment_id_text,
+        )
+
+        return {
+            "deployment_id": deployment_id_text,
+            "available": False,
+            "sampled_at": None,
+            "runtime_state": state,
+            "health": container.get("health"),
+            "ready": False,
+            "resource_profile": container["resource_profile"],
+            "cpu_percent": None,
+            "memory_usage_bytes": None,
+            "memory_limit_bytes": container["memory_limit_bytes"],
+            "memory_percent": None,
+            "pids_current": None,
+            "pids_limit": container["pids_limit"],
+            "network_rx_bytes": None,
+            "network_tx_bytes": None,
+        }
+
+    try:
+        stats = await engine.get_container_stats(
+            container_name(deployment_id_text),
+        )
+    except DockerEngineError as exc:
+        if exc.status_code == 404:
+            raise ControllerNotFoundError(
+                "Managed serving container not found."
+            ) from exc
+
+        raise ControllerUnavailableError(str(exc)) from exc
+
+    return calculate_container_metrics(
+        stats=stats,
+        inspect=inspect,
+        deployment_id=deployment_id_text,
+    )
+
+
+async def get_container_logs(
+    engine: DockerEngineClient,
+    deployment_id: UUID,
+    tail: int = 200,
+) -> dict[str, Any]:
+    deployment_id_text = str(deployment_id)
+
+    if not 1 <= tail <= MAX_LOG_TAIL:
+        raise ControllerConflictError(
+            "Log tail must be between 1 and 500."
+        )
+
+    # Verify that the requested container is owned by ModelOps first.
+    await _inspect_owned(
+        engine,
+        deployment_id_text,
+    )
+
+    try:
+        raw = await engine.get_container_logs(
+            container_name(deployment_id_text),
+            tail=tail,
+        )
+    except DockerEngineError as exc:
+        if exc.status_code == 404:
+            raise ControllerNotFoundError(
+                "Managed serving container not found."
+            ) from exc
+
+        raise ControllerUnavailableError(str(exc)) from exc
+
+    logs = decode_docker_log_stream(raw)
+
+    encoded_logs = logs.encode("utf-8")
+    truncated = len(encoded_logs) > MAX_LOG_RESPONSE_BYTES
+
+    if truncated:
+        logs = encoded_logs[-MAX_LOG_RESPONSE_BYTES:].decode(
+            "utf-8",
+            errors="replace",
+        )
+
+    return {
+        "deployment_id": deployment_id_text,
+        "available": True,
+        "tail": tail,
+        "logs": logs,
+        "truncated": truncated,
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+    }

@@ -74,6 +74,46 @@ export interface DeploymentHealth {
     endpoint_path: string | null;
 }
 
+export interface DeploymentMetrics {
+    deployment_id: string;
+    deployment_status: DeploymentStatus;
+
+    available: boolean;
+
+    sampled_at: string | null;
+    runtime_state: string | null;
+    health: string | null;
+    ready: boolean;
+
+    resource_profile: DeploymentResourceProfile;
+
+    cpu_percent: number | null;
+
+    memory_usage_bytes: number | null;
+    memory_limit_bytes: number | null;
+    memory_percent: number | null;
+
+    pids_current: number | null;
+    pids_limit: number | null;
+
+    network_rx_bytes: number | null;
+    network_tx_bytes: number | null;
+}
+
+
+export interface DeploymentLogs {
+    deployment_id: string;
+    deployment_status: DeploymentStatus;
+
+    available: boolean;
+    tail: number;
+
+    logs: string;
+    truncated: boolean;
+
+    retrieved_at: string | null;
+}
+
 
 export interface DeploymentPrediction {
     model_name: string;
@@ -222,6 +262,27 @@ export async function getDeploymentHealth(
     );
 }
 
+export async function getDeploymentMetrics(
+    deploymentId: string,
+): Promise<DeploymentMetrics> {
+    return requestJSON(
+        `/api/v1/deployments/${encodeURIComponent(deploymentId)}/metrics`,
+    );
+}
+
+
+export async function getDeploymentLogs(
+    deploymentId: string,
+    tail: number = 200,
+): Promise<DeploymentLogs> {
+    const params = new URLSearchParams({
+        tail: String(tail),
+    });
+
+    return requestJSON(
+        `/api/v1/deployments/${encodeURIComponent(deploymentId)}/logs?${params.toString()}`,
+    );
+}
 
 export async function predictWithDeployment(
     deploymentId: string,

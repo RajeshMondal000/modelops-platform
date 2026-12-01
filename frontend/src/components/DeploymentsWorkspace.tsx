@@ -20,11 +20,15 @@ import {
     deleteDeployment,
     getDeploymentHealth,
     predictWithDeployment,
+    getDeploymentMetrics,
+    getDeploymentLogs,
     type Deployment,
     type DeploymentEnvironment,
     type DeploymentHealth,
     type DeploymentPrediction,
-    type DeploymentResourceProfile
+    type DeploymentResourceProfile,
+    type DeploymentMetrics,
+    type DeploymentLogs,
 } from "../services/deployments";
 
 
@@ -49,7 +53,27 @@ function formatDate(value: string | null): string {
 
     return new Date(value).toLocaleString();
 }
+function formatBytes(value: number | null | undefined): string {
+    if (value == null || !Number.isFinite(value)) {
+        return "—";
+    }
 
+    if (value < 1024) {
+        return `${value} B`;
+    }
+
+    const units = ["KB", "MB", "GB", "TB"];
+
+    let size = value;
+    let unitIndex = -1;
+
+    do {
+        size /= 1024;
+        unitIndex += 1;
+    } while (size >= 1024 && unitIndex < units.length - 1);
+
+    return `${size.toFixed(size >= 10 ? 0 : 1)} ${units[unitIndex]}`;
+}
 
 function formatEnvironment(value: string): string {
 
@@ -149,6 +173,21 @@ export default function DeploymentsWorkspace() {
     const [health, setHealth] = useState<
         Record<string, DeploymentHealth>
     >({});
+
+    const [observabilityOpen, setObservabilityOpen] = useState<
+        Record<string, boolean>
+    >({});
+
+    const [deploymentMetrics, setDeploymentMetrics] = useState<
+        Record<string, DeploymentMetrics>
+    >({});
+
+    const [deploymentLogs, setDeploymentLogs] = useState<
+        Record<string, DeploymentLogs>
+    >({});
+
+    const [logsLoadingId, setLogsLoadingId] = useState("");
+
 
     const [testDeploymentId, setTestDeploymentId] = useState("");
     const [predictionInput, setPredictionInput] = useState(
@@ -257,6 +296,72 @@ export default function DeploymentsWorkspace() {
             cancelled = true;
         };
     }, [loadWorkspace]);
+
+    const observedRunningDeploymentIds = useMemo(
+        () =>
+            deployments
+                .filter((deployment) => (
+                    deployment.status === "running" &&
+                    observabilityOpen[deployment.id]
+                ))
+                .map((deployment) => deployment.id),
+        [deployments, observabilityOpen],
+    );
+
+
+    useEffect(() => {
+        if (observedRunningDeploymentIds.length === 0) {
+            return;
+        }
+
+        let cancelled = false;
+        let inFlight = false;
+
+        async function refreshMetrics() {
+            if (inFlight) return;
+
+            inFlight = true;
+
+            try {
+                const results = await Promise.allSettled(
+                    observedRunningDeploymentIds.map(
+                        (id) => getDeploymentMetrics(id),
+                    ),
+                );
+
+                if (cancelled) return;
+
+                setDeploymentMetrics((current) => {
+                    const updated = { ...current };
+
+                    results.forEach((result, index) => {
+                        if (result.status === "fulfilled") {
+                            const deploymentId =
+                                observedRunningDeploymentIds[index];
+
+                            updated[deploymentId] = result.value;
+                        }
+                    });
+
+                    return updated;
+                });
+
+            } finally {
+                inFlight = false;
+            }
+        }
+
+        void refreshMetrics();
+
+        const intervalId = window.setInterval(() => {
+            void refreshMetrics();
+        }, 5000);
+
+        return () => {
+            cancelled = true;
+            window.clearInterval(intervalId);
+        };
+    }, [observedRunningDeploymentIds]);
 
 
     async function handleRefresh() {
@@ -460,6 +565,63 @@ export default function DeploymentsWorkspace() {
 
             setError(getErrorMessage(err));
 
+        }
+    }
+
+    async function handleRefreshMetrics(
+        deploymentId: string,
+    ) {
+        try {
+            const result = await getDeploymentMetrics(deploymentId);
+
+            setDeploymentMetrics((current) => ({
+                ...current,
+                [deploymentId]: result,
+            }));
+
+        } catch (err) {
+            setError(getErrorMessage(err));
+        }
+    }
+
+
+    async function handleRefreshLogs(
+        deploymentId: string,
+    ) {
+        setLogsLoadingId(deploymentId);
+
+        try {
+            const result = await getDeploymentLogs(
+                deploymentId,
+                200,
+            );
+
+            setDeploymentLogs((current) => ({
+                ...current,
+                [deploymentId]: result,
+            }));
+
+        } catch (err) {
+            setError(getErrorMessage(err));
+
+        } finally {
+            setLogsLoadingId("");
+        }
+    }
+
+
+    function handleToggleObservability(
+        deployment: Deployment,
+    ) {
+        const opening = !observabilityOpen[deployment.id];
+
+        setObservabilityOpen((current) => ({
+            ...current,
+            [deployment.id]: opening,
+        }));
+
+        if (opening) {
+            void handleRefreshLogs(deployment.id);
         }
     }
 
@@ -953,6 +1115,8 @@ export default function DeploymentsWorkspace() {
                     );
 
                     const deploymentHealth = health[deployment.id];
+                    const runtimeMetrics = deploymentMetrics[deployment.id];
+                    const runtimeLogs = deploymentLogs[deployment.id];
 
                     return (
 
@@ -1202,6 +1366,18 @@ export default function DeploymentsWorkspace() {
                                 )}
 
 
+                                <button
+                                    type="button"
+                                    onClick={() => handleToggleObservability(deployment)}
+                                    disabled={isWorking}
+                                    className="rounded-lg border border-cyan-400/20 px-4 py-2.5 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-400/10 disabled:opacity-40"
+                                >
+                                    {observabilityOpen[deployment.id]
+                                        ? "Hide observability"
+                                        : "Runtime observability"}
+                                </button>
+
+
                                 {deployment.status === "configured" && (
 
                                     <button
@@ -1253,6 +1429,259 @@ export default function DeploymentsWorkspace() {
                                 )}
 
                             </div>
+
+
+                            {/* RUNTIME OBSERVABILITY */}
+
+                            {observabilityOpen[deployment.id] && (
+
+                                <div className="mt-6 space-y-5 border-t border-white/10 pt-5">
+
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+
+                                        <div>
+                                            <h5 className="font-semibold text-white">
+                                                Runtime observability
+                                            </h5>
+
+                                            <p className="mt-1 text-xs text-slate-500">
+                                                CPU and memory metrics refresh every 5 seconds
+                                                while this panel is open.
+                                            </p>
+                                        </div>
+
+                                        <div className="flex flex-wrap gap-2">
+
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    void handleRefreshMetrics(deployment.id)
+                                                }
+                                                className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"
+                                            >
+                                                Refresh metrics
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    void handleRefreshLogs(deployment.id)
+                                                }
+                                                disabled={logsLoadingId === deployment.id}
+                                                className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5 disabled:opacity-40"
+                                            >
+                                                {logsLoadingId === deployment.id
+                                                    ? "Loading logs..."
+                                                    : "Refresh logs"}
+                                            </button>
+
+                                        </div>
+
+                                    </div>
+
+
+                                    {/* RESOURCE METRICS */}
+
+                                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+
+                                        <MetricCard
+                                            label="CPU utilization"
+                                            value={
+                                                runtimeMetrics?.cpu_percent != null
+                                                    ? `${runtimeMetrics.cpu_percent.toFixed(2)}%`
+                                                    : "—"
+                                            }
+                                        />
+
+                                        <MetricCard
+                                            label="Memory usage"
+                                            value={
+                                                runtimeMetrics
+                                                    ? `${formatBytes(runtimeMetrics.memory_usage_bytes)} / ${formatBytes(runtimeMetrics.memory_limit_bytes)}`
+                                                    : "—"
+                                            }
+                                        />
+
+                                        <MetricCard
+                                            label="Processes"
+                                            value={
+                                                runtimeMetrics?.pids_current != null
+                                                    ? `${runtimeMetrics.pids_current} / ${runtimeMetrics.pids_limit ?? "—"}`
+                                                    : "—"
+                                            }
+                                        />
+
+                                        <MetricCard
+                                            label="Network traffic"
+                                            value={
+                                                runtimeMetrics
+                                                    ? `RX ${formatBytes(runtimeMetrics.network_rx_bytes)} / TX ${formatBytes(runtimeMetrics.network_tx_bytes)}`
+                                                    : "—"
+                                            }
+                                        />
+
+                                    </div>
+
+
+                                    {/* MEMORY UTILIZATION */}
+
+                                    {runtimeMetrics?.available &&
+                                        runtimeMetrics.memory_percent != null && (
+
+                                            <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+
+                                                <div className="flex items-center justify-between gap-3">
+
+                                                    <p className="text-xs font-medium text-slate-400">
+                                                        Memory utilization
+                                                    </p>
+
+                                                    <p className="text-xs font-semibold text-indigo-300">
+                                                        {runtimeMetrics.memory_percent.toFixed(2)}%
+                                                    </p>
+
+                                                </div>
+
+                                                <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+
+                                                    <div
+                                                        className="h-full rounded-full bg-indigo-400 transition-all duration-500"
+                                                        style={{
+                                                            width: `${Math.min(
+                                                                Math.max(runtimeMetrics.memory_percent, 0),
+                                                                100,
+                                                            )}%`,
+                                                        }}
+                                                    />
+
+                                                </div>
+
+                                            </div>
+
+                                        )}
+
+
+                                    {/* RUNTIME STATUS */}
+
+                                    <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+
+                                            <div>
+                                                <p className="text-xs text-slate-500">
+                                                    Container state
+                                                </p>
+
+                                                <p className="mt-1 text-sm font-semibold capitalize text-white">
+                                                    {runtimeMetrics?.runtime_state ?? "Not available"}
+                                                </p>
+                                            </div>
+
+                                            <div>
+                                                <p className="text-xs text-slate-500">
+                                                    Container health
+                                                </p>
+
+                                                <p className="mt-1 text-sm font-semibold capitalize text-white">
+                                                    {runtimeMetrics?.health ?? "Unknown"}
+                                                </p>
+                                            </div>
+
+                                            <div>
+                                                <p className="text-xs text-slate-500">
+                                                    Readiness
+                                                </p>
+
+                                                <p className={
+                                                    runtimeMetrics?.ready
+                                                        ? "mt-1 text-sm font-semibold text-emerald-300"
+                                                        : "mt-1 text-sm font-semibold text-amber-300"
+                                                }>
+                                                    {runtimeMetrics?.ready ? "Ready" : "Not ready"}
+                                                </p>
+                                            </div>
+
+                                            <div>
+                                                <p className="text-xs text-slate-500">
+                                                    Last sample
+                                                </p>
+
+                                                <p className="mt-1 text-xs text-slate-300">
+                                                    {runtimeMetrics?.sampled_at
+                                                        ? formatDate(runtimeMetrics.sampled_at)
+                                                        : "—"}
+                                                </p>
+                                            </div>
+
+                                        </div>
+
+                                        {!runtimeMetrics?.available && (
+                                            <p className="mt-3 text-xs text-slate-500">
+                                                Live resource metrics are available when the serving
+                                                container is running.
+                                            </p>
+                                        )}
+
+                                    </div>
+
+
+                                    {/* CONTAINER LOGS */}
+
+                                    <div className="rounded-lg border border-white/10 bg-[#080b12] p-4">
+
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+
+                                            <div>
+                                                <h6 className="text-sm font-semibold text-white">
+                                                    Container logs
+                                                </h6>
+
+                                                <p className="mt-1 text-xs text-slate-500">
+                                                    Latest 200 stdout and stderr lines, with timestamps.
+                                                </p>
+                                            </div>
+
+                                            {runtimeLogs?.retrieved_at && (
+                                                <p className="text-xs text-slate-500">
+                                                    Retrieved {formatDate(runtimeLogs.retrieved_at)}
+                                                </p>
+                                            )}
+
+                                        </div>
+
+
+                                        <div className="mt-4 max-h-96 overflow-auto rounded-lg border border-white/5 bg-black/30 p-4">
+
+                                            {runtimeLogs?.available ? (
+
+                                                <pre className="whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-slate-300">
+                                                    {runtimeLogs.logs ||
+                                                        "The container has not produced any log output yet."}
+                                                </pre>
+
+                                            ) : (
+
+                                                <p className="text-xs text-slate-500">
+                                                    No serving container logs are available yet.
+                                                    Start the deployment to generate logs.
+                                                </p>
+
+                                            )}
+
+                                        </div>
+
+
+                                        {runtimeLogs?.truncated && (
+                                            <p className="mt-2 text-xs text-amber-300">
+                                                Log output was truncated to the latest 64 KB.
+                                            </p>
+                                        )}
+
+                                    </div>
+
+                                </div>
+
+                            )}
 
 
                             {/* PREDICTION TESTER */}

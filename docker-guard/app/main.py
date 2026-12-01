@@ -209,6 +209,71 @@ def _is_managed_list_query(request: Request) -> bool:
     )
 
 
+def _validate_observability_query(
+    request: Request,
+    operation: str,
+) -> None:
+    query = parse_qs(
+        request.url.query,
+        keep_blank_values=True,
+    )
+
+    if operation == "stats":
+        if query != {"stream": ["false"]}:
+            raise HTTPException(
+                403,
+                detail="Only one-shot container statistics are permitted.",
+            )
+        return
+
+    if operation == "logs":
+        expected_keys = {
+            "stdout",
+            "stderr",
+            "timestamps",
+            "tail",
+        }
+
+        if set(query) != expected_keys:
+            raise HTTPException(
+                403,
+                detail="Container logs require bounded stdout and stderr retrieval.",
+            )
+
+        if (
+            query.get("stdout") != ["1"]
+            or query.get("stderr") != ["1"]
+            or query.get("timestamps") != ["1"]
+        ):
+            raise HTTPException(
+                403,
+                detail="Invalid container log options.",
+            )
+
+        tail_values = query.get("tail", [])
+
+        if len(tail_values) != 1 or not tail_values[0].isdigit():
+            raise HTTPException(
+                403,
+                detail="Invalid container log limit.",
+            )
+
+        tail = int(tail_values[0])
+
+        if not 1 <= tail <= 500:
+            raise HTTPException(
+                403,
+                detail="Container log retrieval is limited to 500 lines.",
+            )
+
+        return
+
+    raise HTTPException(
+        403,
+        detail="Container observability operation is not permitted.",
+    )
+
+
 def validate_docker_request(request: Request, body: bytes) -> None:
     method = request.method.upper()
     path = normalize_engine_path(request.url.path)
@@ -233,6 +298,18 @@ def validate_docker_request(request: Request, body: bytes) -> None:
         return
 
     match = re.fullmatch(
+        rf"/containers/(modelops-serving-{UUID_PATTERN})/(stats|logs)",
+        path,
+    )
+    if method == "GET" and match:
+        operation = match.group(2)
+        _validate_observability_query(
+            request,
+            operation,
+        )
+        return
+
+    match = re.fullmatch(
         rf"/containers/(modelops-serving-{UUID_PATTERN})/(start|stop|restart)",
         path,
     )
@@ -251,8 +328,9 @@ def validate_docker_request(request: Request, body: bytes) -> None:
             raise HTTPException(403, detail="Volume deletion is disabled.")
         return
 
-    # Intentionally deny exec, attach, logs, archive, export, stats, prune,
-    # image, volume, network, build, and all other Docker API operations.
+    # Intentionally deny exec, attach, archive, export, prune,
+    # image, volume, network, build, arbitrary stats/log access,
+    # and all other Docker API operations.
     raise HTTPException(403, detail="Docker API operation is not allowlisted.")
 
 

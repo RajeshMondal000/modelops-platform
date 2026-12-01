@@ -51,6 +51,7 @@ class ServingControllerClient:
         path: str,
         *,
         payload: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any] | list[dict[str, Any]]:
         if not self.base_url:
             raise ServingControllerUnavailableError(
@@ -75,6 +76,7 @@ class ServingControllerClient:
                         "X-ModelOps-Controller-Token": self.token,
                     },
                     json=payload,
+                    params=params,
                 )
         except httpx.TimeoutException as exc:
             raise ServingControllerUnavailableError(
@@ -185,6 +187,35 @@ class ServingControllerClient:
 
     def delete_deployment(self, deployment_id: str) -> dict[str, Any]:
         result = self._request("DELETE", f"/v1/deployments/{deployment_id}")
+        assert isinstance(result, dict)
+        return result
+
+    def get_deployment_metrics(
+        self,
+        deployment_id: str,
+    ) -> dict[str, Any]:
+        result = self._request(
+            "GET",
+            f"/v1/deployments/{deployment_id}/metrics",
+        )
+
+        assert isinstance(result, dict)
+        return result
+
+    def get_deployment_logs(
+        self,
+        deployment_id: str,
+        tail: int = 200,
+    ) -> dict[str, Any]:
+        if not 1 <= tail <= 500:
+            raise ValueError("Log tail must be between 1 and 500.")
+
+        result = self._request(
+            "GET",
+            f"/v1/deployments/{deployment_id}/logs",
+            params={"tail": tail},
+        )
+
         assert isinstance(result, dict)
         return result
 

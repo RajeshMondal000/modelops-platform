@@ -25,6 +25,8 @@ from app.schemas.deployment import (
     DeploymentDeleteResponse,
     DeploymentListResponse,
     DeploymentResponse,
+    DeploymentMetricsResponse,
+    DeploymentLogsResponse,
 )
 
 from app.services.deployment_service import (
@@ -279,6 +281,107 @@ def deployment_health(
             if ready else None
         ),
     )
+
+@router.get(
+    "/{deployment_id}/metrics",
+    response_model=DeploymentMetricsResponse,
+)
+def get_deployment_metrics(
+    deployment_id: str,
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+    try:
+        deployment = get_deployment(
+            db=db,
+            deployment_id=deployment_id,
+        )
+    except DeploymentNotFoundError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+
+    try:
+        metrics = deployment_runtime.get_metrics(
+            deployment.id,
+        )
+
+    except InferenceNotFoundError:
+        # A configured or never-started deployment may not have
+        # a serving container yet.
+        metrics = {
+            "deployment_id": deployment.id,
+            "available": False,
+            "sampled_at": None,
+            "runtime_state": None,
+            "health": None,
+            "ready": False,
+            "resource_profile": deployment.resource_profile,
+            "cpu_percent": None,
+            "memory_usage_bytes": None,
+            "memory_limit_bytes": None,
+            "memory_percent": None,
+            "pids_current": None,
+            "pids_limit": None,
+            "network_rx_bytes": None,
+            "network_tx_bytes": None,
+        }
+
+    except InferenceUnavailableError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+
+    return DeploymentMetricsResponse.model_validate({
+        **metrics,
+        "deployment_id": deployment.id,
+        "deployment_status": deployment.status,
+        "resource_profile": metrics.get(
+            "resource_profile",
+            deployment.resource_profile,
+        ),
+    })
+
+
+@router.get(
+    "/{deployment_id}/logs",
+    response_model=DeploymentLogsResponse,
+)
+def get_deployment_logs(
+    deployment_id: str,
+    tail: int = Query(default=200, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _token: str = Depends(require_runtime_auth),
+):
+    try:
+        deployment = get_deployment(
+            db=db,
+            deployment_id=deployment_id,
+        )
+    except DeploymentNotFoundError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+
+    try:
+        logs = deployment_runtime.get_logs(
+            deployment.id,
+            tail=tail,
+        )
+
+    except InferenceNotFoundError:
+        # No serving container exists for this deployment.
+        logs = {
+            "deployment_id": deployment.id,
+            "available": False,
+            "tail": tail,
+            "logs": "",
+            "truncated": False,
+            "retrieved_at": None,
+        }
+
+    except InferenceUnavailableError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+
+    return DeploymentLogsResponse.model_validate({
+        **logs,
+        "deployment_id": deployment.id,
+        "deployment_status": deployment.status,
+    })
 
 
 @router.post(

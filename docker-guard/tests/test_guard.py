@@ -132,3 +132,61 @@ def test_blocks_unknown_resource_profile():
         assert getattr(exc, "status_code", None) == 403
     else:
         raise AssertionError("unknown resource profiles must be blocked")
+
+
+def test_allows_one_shot_container_stats():
+    name = "modelops-serving-12345678-1234-5678-1234-567812345678"
+
+    request = make_request(
+        "GET",
+        f"/v1.51/containers/{name}/stats",
+        "stream=false",
+    )
+
+    validate_docker_request(request, b"")
+
+
+def test_blocks_streaming_container_stats():
+    name = "modelops-serving-12345678-1234-5678-1234-567812345678"
+
+    request = make_request(
+        "GET",
+        f"/v1.51/containers/{name}/stats",
+        "stream=true",
+    )
+
+    try:
+        validate_docker_request(request, b"")
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 403
+    else:
+        raise AssertionError("Streaming container stats must be blocked.")
+
+
+def test_allows_bounded_container_logs():
+    name = "modelops-serving-12345678-1234-5678-1234-567812345678"
+
+    request = make_request(
+        "GET",
+        f"/v1.51/containers/{name}/logs",
+        "stdout=1&stderr=1&timestamps=1&tail=200",
+    )
+
+    validate_docker_request(request, b"")
+
+
+def test_blocks_unbounded_container_log_tail():
+    name = "modelops-serving-12345678-1234-5678-1234-567812345678"
+
+    request = make_request(
+        "GET",
+        f"/v1.51/containers/{name}/logs",
+        "stdout=1&stderr=1&timestamps=1&tail=10000",
+    )
+
+    try:
+        validate_docker_request(request, b"")
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 403
+    else:
+        raise AssertionError("Unbounded container logs must be blocked.")

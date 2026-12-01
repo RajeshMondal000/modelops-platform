@@ -3,8 +3,14 @@ import logging
 from contextlib import asynccontextmanager
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
-
+from fastapi import (
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    status,
+)
 from app import config
 from app.docker_engine import DockerEngineClient
 from app.schemas import (
@@ -12,6 +18,8 @@ from app.schemas import (
     CreateServingContainerRequest,
     ServingContainerListResponse,
     ServingContainerResponse,
+    ServingContainerMetricsResponse,
+    ServingContainerLogsResponse,
 )
 from app.service import (
     ControllerConflictError,
@@ -24,6 +32,8 @@ from app.service import (
     restart_container,
     start_container,
     stop_container,
+    get_container_metrics,
+    get_container_logs,
 )
 
 
@@ -144,6 +154,40 @@ def create_app(
     async def get_deployment_container(deployment_id: UUID):
         try:
             return await get_container(app.state.engine, deployment_id)
+        except Exception as exc:
+            raise _translate_error(exc) from exc
+
+    @app.get(
+        "/v1/deployments/{deployment_id}/metrics",
+        response_model=ServingContainerMetricsResponse,
+        dependencies=[Depends(require_token)],
+        tags=["Observability"],
+    )
+    async def get_deployment_metrics(deployment_id: UUID):
+        try:
+            return await get_container_metrics(
+                app.state.engine,
+                deployment_id,
+            )
+        except Exception as exc:
+            raise _translate_error(exc) from exc
+
+    @app.get(
+        "/v1/deployments/{deployment_id}/logs",
+        response_model=ServingContainerLogsResponse,
+        dependencies=[Depends(require_token)],
+        tags=["Observability"],
+    )
+    async def get_deployment_logs(
+        deployment_id: UUID,
+        tail: int = Query(default=200, ge=1, le=500),
+    ):
+        try:
+            return await get_container_logs(
+                app.state.engine,
+                deployment_id,
+                tail=tail,
+            )
         except Exception as exc:
             raise _translate_error(exc) from exc
 

@@ -193,6 +193,48 @@ class DeploymentRuntimeManager:
         except ServingControllerUnavailableError as exc:
             raise InferenceUnavailableError(str(exc)) from exc
 
+    def get_metrics(
+        self,
+        deployment_id: str,
+    ) -> dict[str, Any]:
+        deployment_id = str(UUID(deployment_id))
+
+        try:
+            return self.controller.get_deployment_metrics(
+                deployment_id,
+            )
+
+        except ServingControllerNotFoundError as exc:
+            raise InferenceNotFoundError(str(exc)) from exc
+
+        except ServingControllerConflictError as exc:
+            raise InferenceConflictError(str(exc)) from exc
+
+        except ServingControllerUnavailableError as exc:
+            raise InferenceUnavailableError(str(exc)) from exc
+
+    def get_logs(
+        self,
+        deployment_id: str,
+        tail: int = 200,
+    ) -> dict[str, Any]:
+        deployment_id = str(UUID(deployment_id))
+
+        try:
+            return self.controller.get_deployment_logs(
+                deployment_id,
+                tail=tail,
+            )
+
+        except ServingControllerNotFoundError as exc:
+            raise InferenceNotFoundError(str(exc)) from exc
+
+        except ServingControllerConflictError as exc:
+            raise InferenceConflictError(str(exc)) from exc
+
+        except ServingControllerUnavailableError as exc:
+            raise InferenceUnavailableError(str(exc)) from exc
+
     def is_active(self, deployment_id: str) -> bool:
         try:
             info = self.get_runtime_info(deployment_id)

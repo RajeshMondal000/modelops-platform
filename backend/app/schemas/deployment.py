@@ -137,3 +137,41 @@ class DeploymentDeleteResponse(BaseModel):
     success: bool
     deployment_id: str
     message: str
+
+class DeploymentMetricsResponse(BaseModel):
+    deployment_id: str
+    deployment_status: DeploymentStatus
+
+    available: bool
+
+    sampled_at: str | None = None
+    runtime_state: str | None = None
+    health: str | None = None
+    ready: bool = False
+
+    resource_profile: DeploymentResourceProfile
+
+    cpu_percent: float | None = None
+
+    memory_usage_bytes: int | None = None
+    memory_limit_bytes: int | None = None
+    memory_percent: float | None = None
+
+    pids_current: int | None = None
+    pids_limit: int | None = None
+
+    network_rx_bytes: int | None = None
+    network_tx_bytes: int | None = None
+
+
+class DeploymentLogsResponse(BaseModel):
+    deployment_id: str
+    deployment_status: DeploymentStatus
+
+    available: bool
+    tail: int
+
+    logs: str
+    truncated: bool
+
+    retrieved_at: str | None = None
