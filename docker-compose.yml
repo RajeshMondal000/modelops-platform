@@ -178,6 +178,10 @@ services:
     ports:
       - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
 
+    networks:
+      - default
+      - modelops-serving
+
     healthcheck:
       test:
         - CMD
@@ -240,6 +244,11 @@ services:
     volumes:
       - uploads_data:/app/data/uploads
 
+    networks:
+      - default
+      - modelops-control
+      - modelops-serving
+
     healthcheck:
       test:
         - CMD
@@ -250,6 +259,74 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  # ======================================
+  # DOCKER API GUARD
+  # ======================================
+
+  docker-api-guard:
+    build:
+      context: ./docker-guard
+      dockerfile: Dockerfile
+    container_name: modelops-docker-api-guard
+    restart: unless-stopped
+    environment:
+      DOCKER_SOCKET_PATH: /var/run/docker.sock
+      MODEL_SERVING_IMAGE: ${MODEL_SERVING_IMAGE:-modelops-serving:0.1.0}
+      MODEL_SERVING_NETWORK: modelops-serving
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-access
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:2375/health/live', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  serving-controller:
+    build:
+      context: ./serving-controller
+      dockerfile: Dockerfile
+    container_name: modelops-serving-controller
+    restart: unless-stopped
+    depends_on:
+      docker-api-guard:
+        condition: service_healthy
+    environment:
+      DOCKER_API_URL: http://docker-api-guard:2375
+      MODEL_SERVING_IMAGE: ${MODEL_SERVING_IMAGE:-modelops-serving:0.1.0}
+      MODEL_SERVING_NETWORK: modelops-serving
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      SERVING_CONTROLLER_TOKEN: ${SERVING_CONTROLLER_TOKEN:?Set SERVING_CONTROLLER_TOKEN in your .env file}
+    networks:
+      - modelops-control
+      - docker-access
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health/ready', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   # ======================================
   # MODEL TRAINING WORKER
@@ -299,3 +376,14 @@ volumes:
   rabbitmq_data:
   rustfs_data:
   uploads_data:
+
+networks:
+  modelops-control:
+    name: modelops-control
+    internal: true
+  docker-access:
+    name: modelops-docker-access
+    internal: true
+  modelops-serving:
+    name: modelops-serving
+    internal: true
