@@ -2,7 +2,7 @@ import json
 from starlette.requests import Request
 
 from app.main import validate_docker_request
-
+import pytest
 
 def make_request(method: str, path: str, query: str = "") -> Request:
     raw_path = path.encode()
@@ -190,3 +190,49 @@ def test_blocks_unbounded_container_log_tail():
         assert getattr(exc, "status_code", None) == 403
     else:
         raise AssertionError("Unbounded container logs must be blocked.")
+
+
+@pytest.mark.parametrize(
+    "method,path,query",
+    [
+        (
+            "GET",
+            "/v1.51/containers/"
+            "modelops-serving-12345678-1234-5678-1234-567812345678/stats",
+            "stream=false&unexpected=1",
+        ),
+        (
+            "GET",
+            "/v1.51/containers/"
+            "modelops-serving-12345678-1234-5678-1234-567812345678/logs",
+            "stdout=1&stderr=1&timestamps=1&tail=20&tail=30",
+        ),
+        (
+            "GET",
+            "/v1.51/containers/"
+            "unmanaged-container/stats",
+            "stream=false",
+        ),
+        (
+            "POST",
+            "/v1.51/containers/"
+            "modelops-serving-12345678-1234-5678-1234-567812345678/logs",
+            "stdout=1&stderr=1&timestamps=1&tail=20",
+        ),
+    ],
+)
+def test_blocks_invalid_or_unmanaged_observability_requests(
+    method,
+    path,
+    query,
+):
+    request = make_request(
+        method,
+        path,
+        query,
+    )
+
+    with pytest.raises(Exception) as exc_info:
+        validate_docker_request(request, b"")
+
+    assert getattr(exc_info.value, "status_code", None) == 403

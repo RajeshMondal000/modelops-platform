@@ -606,6 +606,7 @@ def recover_deployment_runtimes(db: Session) -> dict:
                 deployment_id=deployment.id,
                 model_name=deployment.model_name,
                 model_version=deployment.model_version,
+                resource_profile=deployment.resource_profile,
             )
 
             deployment.status = "running"
@@ -614,18 +615,26 @@ def recover_deployment_runtimes(db: Session) -> dict:
             deployment.updated_at = now
             recovered += 1
 
-        except Exception as exc:
+        except Exception:
 
             logger.exception(
                 "Could not recover deployment %s",
                 deployment.id,
             )
 
-            deployment_runtime.deactivate(deployment.id)
+            # A controller outage must not prevent the API from starting.
+            try:
+                deployment_runtime.deactivate(deployment.id)
+            except Exception:
+                logger.exception(
+                    "Could not clean up serving container for deployment %s",
+                    deployment.id,
+                )
+
             deployment.status = "failed"
             deployment.last_error = (
                 "Runtime recovery failed. Check the API, MLflow, "
-                "and object-storage logs."
+                "object-storage, and serving-controller logs."
             )
             deployment.updated_at = now
             failed += 1

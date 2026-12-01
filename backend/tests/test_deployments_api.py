@@ -209,6 +209,20 @@ def test_deployments_require_authentication(runtime_client):
     )
 
     assert response.status_code == 401
+    
+    unauthenticated_metrics = client.get(
+        "/api/v1/deployments/"
+        "12345678-1234-5678-1234-567812345678/metrics"
+    )
+
+    assert unauthenticated_metrics.status_code == 401
+
+    unauthenticated_logs = client.get(
+        "/api/v1/deployments/"
+        "12345678-1234-5678-1234-567812345678/logs"
+    )
+
+    assert unauthenticated_logs.status_code == 401
 
 
 def test_create_list_and_get_deployment(
@@ -843,3 +857,54 @@ def test_deployment_observability_metrics_and_logs(
     )
 
     assert invalid_tail.status_code == 422
+
+
+def test_deployment_restart_preserves_resource_profile(
+    runtime_client,
+    allowed_origin,
+    monkeypatch,
+):
+    client, pairing_code = runtime_client
+
+    headers = authenticate(
+        client,
+        pairing_code,
+        allowed_origin,
+    )
+
+    mock_mlflow(monkeypatch)
+
+    created = create_deployment(
+        client,
+        headers,
+        name="restart-large-deployment",
+        resource_profile="large",
+    )
+
+    assert created.status_code == 201
+
+    deployment_id = created.json()["id"]
+
+    active, activations, _ = patch_deployment_runtime(monkeypatch)
+
+    started = client.post(
+        f"/api/v1/deployments/{deployment_id}/start",
+        headers=headers,
+    )
+
+    assert started.status_code == 200
+    assert deployment_id in active
+
+    restarted = client.post(
+        f"/api/v1/deployments/{deployment_id}/restart",
+        headers=headers,
+    )
+
+    assert restarted.status_code == 200
+    assert restarted.json()["status"] == "running"
+    assert restarted.json()["resource_profile"] == "large"
+
+    assert activations == [
+        (deployment_id, "test-model", "1", "large"),
+        (deployment_id, "test-model", "1", "large"),
+    ]
