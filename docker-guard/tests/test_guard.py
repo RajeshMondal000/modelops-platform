@@ -40,6 +40,7 @@ def valid_payload():
             "com.modelops.deployment_id": deployment_id,
             "com.modelops.model_name": "demo-model",
             "com.modelops.model_version": "1",
+            "com.modelops.resource_profile": "standard",
         },
         "HostConfig": {
             "NetworkMode": "modelops-serving",
@@ -103,3 +104,31 @@ def test_blocks_privileged_container_creation():
         assert getattr(exc, "status_code", None) == 403
     else:
         raise AssertionError("privileged container creation should be blocked")
+
+def test_blocks_resource_limits_above_selected_profile():
+    name = "modelops-serving-12345678-1234-5678-1234-567812345678"
+    payload = valid_payload()
+    payload["HostConfig"]["Memory"] = 2 * 1024 * 1024 * 1024
+    payload["HostConfig"]["MemorySwap"] = 2 * 1024 * 1024 * 1024
+    request = make_request("POST", "/v1.51/containers/create", f"name={name}")
+
+    try:
+        validate_docker_request(request, json.dumps(payload).encode())
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 403
+    else:
+        raise AssertionError("resource limits that do not match the profile must be blocked")
+
+
+def test_blocks_unknown_resource_profile():
+    name = "modelops-serving-12345678-1234-5678-1234-567812345678"
+    payload = valid_payload()
+    payload["Labels"]["com.modelops.resource_profile"] = "unlimited"
+    request = make_request("POST", "/v1.51/containers/create", f"name={name}")
+
+    try:
+        validate_docker_request(request, json.dumps(payload).encode())
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 403
+    else:
+        raise AssertionError("unknown resource profiles must be blocked")

@@ -141,6 +141,7 @@ class ServingControllerClient:
         deployment_id: str,
         model_name: str,
         model_version: int,
+        resource_profile: str = "standard",
     ) -> dict[str, Any]:
         result = self._request(
             "POST",
@@ -149,6 +150,7 @@ class ServingControllerClient:
                 "deployment_id": deployment_id,
                 "model_name": model_name,
                 "model_version": model_version,
+                "resource_profile": resource_profile,
             },
         )
         assert isinstance(result, dict)

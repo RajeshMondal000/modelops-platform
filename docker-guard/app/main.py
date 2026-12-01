@@ -21,9 +21,23 @@ MODEL_SERVING_NETWORK = os.getenv(
     "MODEL_SERVING_NETWORK",
     "modelops-serving",
 )
-MAX_MEMORY_BYTES = 1024 * 1024 * 1024
-MAX_CPU_NANOS = 1_000_000_000
-MAX_PIDS_LIMIT = 128
+RESOURCE_PROFILE_LIMITS = {
+    "small": {
+        "memory_bytes": 512 * 1024 * 1024,
+        "cpu_nanos": 500_000_000,
+        "pids_limit": 64,
+    },
+    "standard": {
+        "memory_bytes": 1024 * 1024 * 1024,
+        "cpu_nanos": 1_000_000_000,
+        "pids_limit": 128,
+    },
+    "large": {
+        "memory_bytes": 2 * 1024 * 1024 * 1024,
+        "cpu_nanos": 2_000_000_000,
+        "pids_limit": 256,
+    },
+}
 
 UUID_PATTERN = (
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
@@ -109,6 +123,13 @@ def _validate_create_body(request: Request, body: bytes) -> None:
     ):
         raise HTTPException(403, detail="Model identity or execution settings are not permitted.")
 
+    resource_profile = labels.get("com.modelops.resource_profile")
+    if not isinstance(resource_profile, str):
+        raise HTTPException(403, detail="Serving resource profile is not permitted.")
+    profile_limits = RESOURCE_PROFILE_LIMITS.get(resource_profile)
+    if profile_limits is None:
+        raise HTTPException(403, detail="Serving resource profile is not permitted.")
+
     host = payload.get("HostConfig") or {}
     allowed_host_fields = {
         "NetworkMode",
@@ -136,13 +157,6 @@ def _validate_create_body(request: Request, body: bytes) -> None:
         or host.get("ReadonlyRootfs") is not True
         or "ALL" not in (host.get("CapDrop") or [])
         or "no-new-privileges:true" not in (host.get("SecurityOpt") or [])
-        or int(host.get("Memory") or 0) <= 0
-        or int(host.get("Memory") or 0) > MAX_MEMORY_BYTES
-        or int(host.get("MemorySwap") or 0) != int(host.get("Memory") or 0)
-        or int(host.get("NanoCpus") or 0) <= 0
-        or int(host.get("NanoCpus") or 0) > MAX_CPU_NANOS
-        or int(host.get("PidsLimit") or 0) <= 0
-        or int(host.get("PidsLimit") or 0) > MAX_PIDS_LIMIT
         or host.get("Tmpfs") != {"/tmp": "rw,noexec,nosuid,size=64m"}
         or host.get("RestartPolicy") != {"Name": "unless-stopped"}
         or host.get("LogConfig") != {
@@ -151,6 +165,25 @@ def _validate_create_body(request: Request, body: bytes) -> None:
         }
     ):
         raise HTTPException(403, detail="Container security configuration is not permitted.")
+
+    try:
+        requested_memory = int(host.get("Memory") or 0)
+        requested_memory_swap = int(host.get("MemorySwap") or 0)
+        requested_cpu = int(host.get("NanoCpus") or 0)
+        requested_pids = int(host.get("PidsLimit") or 0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(403, detail="Invalid container resource limits.") from exc
+
+    if (
+        requested_memory != profile_limits["memory_bytes"]
+        or requested_memory_swap != profile_limits["memory_bytes"]
+        or requested_cpu != profile_limits["cpu_nanos"]
+        or requested_pids != profile_limits["pids_limit"]
+    ):
+        raise HTTPException(
+            403,
+            detail="Container resource limits do not match the selected profile.",
+        )
 
     endpoint_config = payload.get("NetworkingConfig", {}).get("EndpointsConfig", {})
     if set(endpoint_config) != {MODEL_SERVING_NETWORK}:

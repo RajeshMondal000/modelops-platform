@@ -91,6 +91,7 @@ def create_deployment(
             model_version=payload.model_version,
             environment=payload.environment,
             description=payload.description,
+            resource_profile=payload.resource_profile,
         )
 
         return DeploymentResponse.model_validate(

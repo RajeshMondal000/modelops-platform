@@ -28,10 +28,27 @@ SERVING_CONTROLLER_TOKEN = os.getenv(
 
 # Initial local-runtime defaults. Stage 2C.4 will make these configurable
 # per deployment through validated resource profiles.
-CONTAINER_MEMORY_BYTES = 1024 * 1024 * 1024
-CONTAINER_CPU_NANOS = 1_000_000_000
-CONTAINER_PIDS_LIMIT = 128
 CONTAINER_STOP_TIMEOUT = 10
 
 CONTAINER_NAME_PREFIX = "modelops-serving-"
 NETWORK_ALIAS_PREFIX = "deployment-"
+
+RESOURCE_PROFILES = {
+    "small": {
+        "memory_bytes": 512 * 1024 * 1024,
+        "cpu_nanos": 500_000_000,
+        "pids_limit": 64,
+    },
+    "standard": {
+        "memory_bytes": 1024 * 1024 * 1024,
+        "cpu_nanos": 1_000_000_000,
+        "pids_limit": 128,
+    },
+    "large": {
+        "memory_bytes": 2 * 1024 * 1024 * 1024,
+        "cpu_nanos": 2_000_000_000,
+        "pids_limit": 256,
+    },
+}
+
+CONTAINER_STOP_TIMEOUT = 10

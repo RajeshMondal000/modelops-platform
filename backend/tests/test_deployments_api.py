@@ -2,6 +2,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.services.deployment_runtime import (
+    DeploymentRuntimeBusyError,
+    deployment_runtime,
+)
+from app.services.inference_service import InferenceUnavailableError
+
 
 def authenticate(client, pairing_code, origin):
 
@@ -61,6 +67,7 @@ def mock_mlflow(
 def create_payload(
     name="test-deployment",
     environment="development",
+    resource_profile="standard",
 ):
 
     return {
@@ -69,6 +76,7 @@ def create_payload(
         "model_version": 1,
         "environment": environment,
         "description": "Deployment lifecycle test",
+        "resource_profile": resource_profile,
     }
 
 
@@ -77,6 +85,7 @@ def create_deployment(
     headers,
     name="test-deployment",
     environment="development",
+    resource_profile="standard",
 ):
 
     return client.post(
@@ -85,7 +94,109 @@ def create_deployment(
         json=create_payload(
             name=name,
             environment=environment,
+            resource_profile=resource_profile,
         ),
+    )
+
+
+def patch_deployment_runtime(monkeypatch):
+    active = {}
+    activations = []
+    prediction_calls = []
+
+    def activate(
+        deployment_id,
+        model_name,
+        model_version,
+        resource_profile="standard",
+    ):
+        activations.append(
+            (deployment_id, model_name, model_version, resource_profile)
+        )
+        active[deployment_id] = True
+
+        return {
+            "state": "running",
+            "ready": True,
+        }
+
+    def deactivate(deployment_id):
+        return active.pop(deployment_id, None) is not None
+
+    def is_active(deployment_id):
+        return deployment_id in active
+
+    def predict(deployment_id, records):
+        prediction_calls.append({
+            "deployment_id": deployment_id,
+            "records": records,
+        })
+
+        return (
+            {
+                "model_name": "test-model",
+                "version": "1",
+                "alias": None,
+                "task_type": "classification",
+                "target_column": "Survived",
+                "rows_predicted": len(records),
+                "predictions": [
+                    {
+                        "prediction": 1,
+                        "probabilities": None,
+                    }
+                    for _ in records
+                ],
+                "monitoring": {
+                    "feature_columns": ["numeric__feature"],
+                    "feature_rows": [
+                        [1.0] for _ in records
+                    ],
+                },
+            },
+            2.5,
+        )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "activate",
+        activate,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "deactivate",
+        deactivate,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "is_active",
+        is_active,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "predict",
+        predict,
+    )
+
+    return active, activations, prediction_calls
+
+
+def patch_noop_container_operations(monkeypatch):
+    """Use when a test does not create a real serving container."""
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "deactivate",
+        lambda deployment_id: False,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "remove",
+        lambda deployment_id: False,
     )
 
 
@@ -375,47 +486,30 @@ def test_deployment_validates_input(
 
     assert invalid_version.status_code == 422
 
-from app.services.deployment_runtime import deployment_runtime
-from app.services.inference_service import InferenceUnavailableError
 
+def test_deployment_resource_profile_is_validated_and_persisted(
+    runtime_client,
+    allowed_origin,
+    monkeypatch,
+):
+    client, pairing_code = runtime_client
+    headers = authenticate(client, pairing_code, allowed_origin)
+    mock_mlflow(monkeypatch)
 
-def patch_deployment_runtime(monkeypatch):
-    active = {}
-    activations = []
-
-    def activate(deployment_id, model_name, model_version):
-        activations.append(
-            (deployment_id, model_name, model_version)
-        )
-        bundle = (object(), {"preprocessor": object()})
-        active[deployment_id] = bundle
-        return bundle
-
-    monkeypatch.setattr(
-        deployment_runtime,
-        "activate",
-        activate,
+    created = client.post(
+        "/api/v1/deployments",
+        headers=headers,
+        json=create_payload(resource_profile="small"),
     )
+    assert created.status_code == 201
+    assert created.json()["resource_profile"] == "small"
 
-    monkeypatch.setattr(
-        deployment_runtime,
-        "get_bundle",
-        lambda deployment_id: active.get(deployment_id),
+    invalid = client.post(
+        "/api/v1/deployments",
+        headers=headers,
+        json=create_payload(name="invalid-profile", resource_profile="unlimited"),
     )
-
-    monkeypatch.setattr(
-        deployment_runtime,
-        "is_active",
-        lambda deployment_id: deployment_id in active,
-    )
-
-    monkeypatch.setattr(
-        deployment_runtime,
-        "deactivate",
-        lambda deployment_id: active.pop(deployment_id, None) is not None,
-    )
-
-    return active, activations
+    assert invalid.status_code == 422
 
 
 def test_deployment_start_health_prediction_and_stop(
@@ -443,7 +537,9 @@ def test_deployment_start_health_prediction_and_stop(
 
     deployment_id = created.json()["id"]
 
-    active, activations = patch_deployment_runtime(monkeypatch)
+    active, activations, prediction_calls = (
+        patch_deployment_runtime(monkeypatch)
+    )
 
     # Inference is not available before activation.
     before_start = client.post(
@@ -473,7 +569,7 @@ def test_deployment_start_health_prediction_and_stop(
     )
 
     assert activations == [
-        (deployment_id, "test-model", "1")
+        (deployment_id, "test-model", "1", "standard")
     ]
 
     # Health should report a loaded deployment.
@@ -484,33 +580,6 @@ def test_deployment_start_health_prediction_and_stop(
 
     assert health.status_code == 200
     assert health.json()["ready"] is True
-
-    # Mock only the prediction function. The route still exercises
-    # deployment lookup, runtime bundle selection, and response schema.
-    prediction_calls = []
-
-    def fake_predict_records(**kwargs):
-        prediction_calls.append(kwargs)
-
-        return {
-            "model_name": "test-model",
-            "version": "1",
-            "alias": None,
-            "task_type": "classification",
-            "target_column": "Survived",
-            "rows_predicted": 1,
-            "predictions": [
-                {
-                    "prediction": 1,
-                    "probabilities": None,
-                }
-            ],
-        }
-
-    monkeypatch.setattr(
-        "app.api.routes.deployments.predict_records",
-        fake_predict_records,
-    )
 
     prediction = client.post(
         f"/api/v1/deployments/{deployment_id}/predict",
@@ -531,9 +600,15 @@ def test_deployment_start_health_prediction_and_stop(
     assert result["version"] == "1"
     assert result["rows_predicted"] == 1
 
-    assert prediction_calls[0]["version"] == 1
-    assert prediction_calls[0]["alias"] is None
-    assert prediction_calls[0]["preloaded_bundle"] == active[deployment_id]
+    assert prediction_calls == [
+        {
+            "deployment_id": deployment_id,
+            "records": [{"feature": 1}],
+        }
+    ]
+
+    # Internal monitoring information must not reach the frontend.
+    assert "monitoring" not in result
 
     # Stop unloads the runtime bundle.
     stopped = client.post(
@@ -621,11 +696,6 @@ def test_failed_deployment_can_be_stopped_and_deleted(
 
     assert deleted.status_code == 200
     assert deleted.json()["success"] is True
-
-from app.services.deployment_runtime import (
-    DeploymentRuntimeBusyError,
-    deployment_runtime,
-)
 
 
 def test_concurrent_start_does_not_mark_deployment_failed(

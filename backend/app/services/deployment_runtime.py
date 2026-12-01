@@ -111,6 +111,7 @@ class DeploymentRuntimeManager:
         deployment_id: str,
         model_name: str,
         model_version: str,
+        resource_profile: str = "standard",
     ) -> dict[str, Any]:
         deployment_id = str(UUID(deployment_id))
 
@@ -126,6 +127,7 @@ class DeploymentRuntimeManager:
                 deployment_id=deployment_id,
                 model_name=model_name,
                 model_version=int(model_version),
+                resource_profile=resource_profile,
             )
             # Controller start is idempotent and is required because create
             # intentionally creates the container without starting it.

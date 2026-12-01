@@ -117,6 +117,7 @@ def create_app(
                 payload.deployment_id,
                 payload.model_name,
                 payload.model_version,
+                payload.resource_profile,
             )
         except Exception as exc:
             raise _translate_error(exc) from exc

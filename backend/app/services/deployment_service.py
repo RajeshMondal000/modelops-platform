@@ -142,6 +142,7 @@ def create_deployment(
     model_version: int,
     environment: str,
     description: str | None = None,
+    resource_profile: str = "standard",
 ) -> Deployment:
     """
     Create a deployment definition.
@@ -178,6 +179,7 @@ def create_deployment(
 
         model_name=model_name,
         model_version=str(model_version),
+        resource_profile=resource_profile,
 
         model_uri=(
             f"models:/{model_name}/{model_version}"
@@ -480,6 +482,7 @@ def start_deployment(
             deployment_id=deployment.id,
             model_name=deployment.model_name,
             model_version=deployment.model_version,
+            resource_profile=deployment.resource_profile,
         )
 
     except DeploymentRuntimeCapacityError as exc:

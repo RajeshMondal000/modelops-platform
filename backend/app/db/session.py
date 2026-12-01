@@ -64,6 +64,7 @@ def migrate_deployment_runtime_columns() -> None:
     required_columns = [
         table.c.started_at,
         table.c.last_error,
+        table.c.resource_profile,
     ]
 
     with engine.begin() as connection:
@@ -79,6 +80,14 @@ def migrate_deployment_runtime_columns() -> None:
 
         for column in required_columns:
             if column.name in existing_columns:
+                continue
+
+            if column.name == "resource_profile":
+                connection.exec_driver_sql(
+                    "ALTER TABLE deployments "
+                    "ADD COLUMN resource_profile VARCHAR(16) "
+                    "NOT NULL DEFAULT 'standard'"
+                )
                 continue
 
             sql_type = column.type.compile(

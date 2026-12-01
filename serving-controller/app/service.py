@@ -29,16 +29,19 @@ def build_container_config(
     deployment_id: str,
     model_name: str,
     model_version: int,
+    resource_profile: str = "standard",
 ) -> dict[str, Any]:
     deployment_uuid = str(UUID(deployment_id))
+    limits = config.RESOURCE_PROFILES.get(resource_profile)
+    if limits is None:
+        raise ControllerConflictError("Unknown serving resource profile.")
+
     return {
         "Image": config.MODEL_SERVING_IMAGE,
         "Env": [
             f"MODEL_NAME={model_name}",
             f"MODEL_VERSION={model_version}",
             f"MLFLOW_TRACKING_URI={config.MLFLOW_TRACKING_URI}",
-            # ModelOps-generated estimator artifacts are trusted platform
-            # artifacts. Keep this flag limited to these managed containers.
             "MLFLOW_ALLOW_MODEL_CODE_EXECUTION=true",
             "TMPDIR=/tmp",
             "XDG_CACHE_HOME=/tmp/.cache",
@@ -49,13 +52,14 @@ def build_container_config(
             "com.modelops.deployment_id": deployment_uuid,
             "com.modelops.model_name": model_name,
             "com.modelops.model_version": str(model_version),
+            "com.modelops.resource_profile": resource_profile,
         },
         "HostConfig": {
             "NetworkMode": config.MODEL_SERVING_NETWORK,
-            "Memory": config.CONTAINER_MEMORY_BYTES,
-            "MemorySwap": config.CONTAINER_MEMORY_BYTES,
-            "NanoCpus": config.CONTAINER_CPU_NANOS,
-            "PidsLimit": config.CONTAINER_PIDS_LIMIT,
+            "Memory": limits["memory_bytes"],
+            "MemorySwap": limits["memory_bytes"],
+            "NanoCpus": limits["cpu_nanos"],
+            "PidsLimit": limits["pids_limit"],
             "ReadonlyRootfs": True,
             "CapDrop": ["ALL"],
             "SecurityOpt": ["no-new-privileges:true"],
@@ -109,6 +113,15 @@ def serialize_container(
     state_data = inspect.get("State", {})
     health_data = state_data.get("Health") or {}
     labels = _labels(inspect)
+    host_config = inspect.get("HostConfig", {}) or {}
+    resource_profile = labels.get(
+        "com.modelops.resource_profile",
+        "standard",
+    )
+    profile_defaults = config.RESOURCE_PROFILES.get(
+        resource_profile,
+        config.RESOURCE_PROFILES["standard"],
+    )
 
     state = str(state_data.get("Status") or "unknown")
     health = health_data.get("Status")
@@ -127,6 +140,16 @@ def serialize_container(
         "created_at": inspect.get("Created"),
         "started_at": state_data.get("StartedAt"),
         "endpoint": f"http://{network_alias(deployment_id)}:8000",
+        "resource_profile": resource_profile,
+        "memory_limit_bytes": int(
+            host_config.get("Memory") or profile_defaults["memory_bytes"]
+        ),
+        "cpu_limit_nanos": int(
+            host_config.get("NanoCpus") or profile_defaults["cpu_nanos"]
+        ),
+        "pids_limit": int(
+            host_config.get("PidsLimit") or profile_defaults["pids_limit"]
+        ),
     }
 
 
@@ -151,6 +174,7 @@ async def create_container(
     deployment_id: UUID,
     model_name: str,
     model_version: int,
+    resource_profile: str = "standard",
 ) -> dict[str, Any]:
     deployment_id_text = str(deployment_id)
     name = container_name(deployment_id_text)
@@ -168,9 +192,10 @@ async def create_container(
         if (
             labels.get("com.modelops.model_name") != model_name
             or labels.get("com.modelops.model_version") != str(model_version)
+            or labels.get("com.modelops.resource_profile", "standard") != resource_profile
         ):
             raise ControllerConflictError(
-                "A managed container already exists for this deployment with a different model version."
+                "A managed container already exists for this deployment with a different model version or resource profile."
             )
         return serialize_container(existing, deployment_id_text)
 
@@ -178,6 +203,7 @@ async def create_container(
         deployment_id_text,
         model_name,
         model_version,
+        resource_profile,
     )
     try:
         await engine.create_container(name, payload)
@@ -198,11 +224,11 @@ async def create_container(
     if (
         labels.get("com.modelops.model_name") != model_name
         or labels.get("com.modelops.model_version") != str(model_version)
+        or labels.get("com.modelops.resource_profile", "standard") != resource_profile
     ):
         raise ControllerConflictError("Container model identity does not match the request.")
 
     return serialize_container(inspect, deployment_id_text)
-
 
 async def get_container(
     engine: DockerEngineClient,

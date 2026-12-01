@@ -59,6 +59,20 @@ def runtime_client(
 
     deployment_runtime.clear()
 
+    # API tests must not contact the real serving controller.
+    # Individual runtime tests can override these methods.
+    monkeypatch.setattr(
+        deployment_runtime,
+        "deactivate",
+        lambda deployment_id: False,
+    )
+
+    monkeypatch.setattr(
+        deployment_runtime,
+        "remove",
+        lambda deployment_id: False,
+    )
+
     Base.metadata.create_all(bind=test_engine)
 
     def override_get_db():

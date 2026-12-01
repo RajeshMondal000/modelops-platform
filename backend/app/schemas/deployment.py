@@ -27,6 +27,12 @@ DeploymentStatus = Literal[
     "failed",
 ]
 
+DeploymentResourceProfile = Literal[
+    "small",
+    "standard",
+    "large",
+]
+
 
 class DeploymentCreateRequest(BaseModel):
 
@@ -47,6 +53,8 @@ class DeploymentCreateRequest(BaseModel):
     )
 
     environment: DeploymentEnvironment = "development"
+
+    resource_profile: DeploymentResourceProfile = "standard"
 
     description: str | None = Field(
         default=None,
@@ -71,6 +79,8 @@ class DeploymentResponse(BaseModel):
     status: DeploymentStatus
 
     description: str | None
+
+    resource_profile: DeploymentResourceProfile
 
     created_at: datetime
     updated_at: datetime

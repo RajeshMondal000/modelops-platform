@@ -61,6 +61,12 @@ class Deployment(Base):
         String(20),
         nullable=False,
     )
+    resource_profile: Mapped[str] = mapped_column(
+        String(16),
+        default="standard",
+        server_default="standard",
+        nullable=False,
+    )
 
     # Stage 2A states only. Stage 2B will introduce runtime states.
     status: Mapped[str] = mapped_column(
