@@ -1,4 +1,9 @@
-import { useRef, useState, useEffect } from "react";
+import {
+  useRef,
+  useState,
+  useEffect,
+  useLayoutEffect,
+} from "react";
 
 import PreprocessingPanel from "./components/PreprocessingPanel";
 
@@ -86,6 +91,12 @@ function App() {
 
   const [activeView, setActiveView] =
     useState<WorkspaceView>("overview");
+
+  // Reset the document scroll position whenever the user
+  // switches between major workspaces.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeView]);
 
   // -----------------------------------
   // DATASETS
@@ -233,7 +244,7 @@ function App() {
 
         setError(
           hasSavedRuntimeSession()
-            ? "The local runtime is temporarily unavailable. ModelOps will retry the connection automatically."
+            ? "ModelOps will retry the connection automatically."
             : getErrorMessage(err),
         );
 
@@ -534,30 +545,42 @@ function App() {
     error: "Connection failed",
   };
 
+  const isRuntimeConnected =
+    status === "connected" && runtime !== null;
+
 
   return (
-    <main className="min-h-screen bg-[#080b12] text-slate-100">
-      {status === "connected" && runtime && (
+    <main className="min-h-screen min-h-[100svh] bg-[#080b12] text-slate-100">
+
+      {/* DESKTOP SIDEBAR */}
+      {isRuntimeConnected && (
         <WorkspaceNavigation
           activeView={activeView}
           onNavigate={setActiveView}
-          runtimeLabel={`${runtime.service} · v${runtime.version}`}
         />
       )}
 
+      {/* MAIN APPLICATION CONTAINER */}
       <div
         className={
-          status === "connected" && runtime
-            ? "w-full px-5 py-8 sm:px-8 lg:ml-64 lg:w-[calc(100%-16rem)]"
-            : "mx-auto max-w-7xl px-5 py-8 sm:px-8"
+          isRuntimeConnected
+            ? "w-full px-5 py-6 sm:px-8 lg:pl-80"
+            : "flex min-h-[100svh] w-full flex-col px-6 py-4 sm:px-10 sm:py-5 lg:px-14"
         }
       >
 
         {/* HEADER */}
-
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] pb-6">
+        <header
+          className={[
+            "flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07]",
+            isRuntimeConnected
+              ? "pb-5"
+              : "shrink-0 py-3.5 sm:py-4",
+          ].join(" ")}
+        >
+          {/* BRAND / PAGE TITLE */}
           <div className="min-w-0">
-            {status === "connected" && runtime ? (
+            {isRuntimeConnected ? (
               <>
                 <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-400">
                   MODELOPS / WORKSPACE
@@ -573,71 +596,90 @@ function App() {
               </>
             ) : (
               <>
-                <h1 className="text-2xl font-bold tracking-tight">
+                <h1 className="text-2xl font-bold leading-none tracking-tight text-white">
                   Model<span className="text-indigo-400">Ops</span>
                 </h1>
 
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1.5 text-sm text-slate-500">
                   Machine Learning Lifecycle Platform
                 </p>
               </>
             )}
           </div>
 
-          <div className="flex items-center gap-4">
-            <span className={`text-sm font-medium ${statusStyles[status]}`}>
-              ● {statusLabels[status]}
-            </span>
+          {/* CONNECTION STATUS AND ERROR */}
+          <div className="flex min-w-0 flex-col items-end gap-1 text-right">
 
-            {status === "connected" && (
-              <button
-                onClick={handleDisconnect}
-                className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 transition hover:bg-white/5"
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-sm font-semibold ${statusStyles[status]}`}
               >
-                Disconnect
-              </button>
+                ● {statusLabels[status]}
+              </span>
+
+              {isRuntimeConnected && (
+                <button
+                  onClick={handleDisconnect}
+                  className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/5"
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+
+            {/* ERROR DIRECTLY UNDER CONNECTION STATUS */}
+            {!isRuntimeConnected && error && (
+              <div
+                role="alert"
+                className="max-w-[min(420px,75vw)]"
+              >
+                <p className="text-xs leading-4 text-red-300/75">
+                  {error}
+                </p>
+              </div>
             )}
           </div>
         </header>
 
-        {status === "connected" && runtime && (
+        {/* MOBILE NAVIGATION */}
+        {isRuntimeConnected && (
           <MobileWorkspaceNavigation
             activeView={activeView}
             onNavigate={setActiveView}
           />
         )}
 
+        {/* COMPACT RUNTIME STATUS */}
+        {status === "connected" && runtime && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.035] px-3 py-2">
 
-        {/* INTRODUCTION */}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="flex items-center gap-2">
+                <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
 
-        {!(status === "connected" && runtime) && (
-          <section className="py-12">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">
-              LOCAL-FIRST ML PLATFORM
-            </p>
+                <span className="text-[11px] font-semibold text-emerald-300">
+                  Runtime authenticated
+                </span>
+              </div>
 
-            <h2 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-              Your machine learning lifecycle,
-              <span className="text-indigo-300">
-                {" "}connected.
+              <span className="text-[11px] text-slate-500">
+                {runtime.service}
+                {" · "}
+                v{runtime.version}
+                {" · "}
+                {runtime.environment}
               </span>
-            </h2>
+            </div>
 
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-400 sm:text-base">
-              Connect your local ModelOps runtime to manage datasets,
-              preprocessing, model training, registration, deployment
-              and monitoring through a unified workspace.
-            </p>
-          </section>
+            <span className="max-w-full truncate font-mono text-[9px] text-slate-600">
+              ID: {runtime.runtime_id}
+            </span>
+          </div>
         )}
 
-
-        {/* NOTIFICATIONS */}
-
-        {error && (
-
-          <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
-
+        {/* CONNECTED WORKSPACE NOTIFICATIONS */}
+        {isRuntimeConnected && error && (
+          <div className="mb-5 rounded-xl border border-red-500/20 bg-red-500/[0.05] p-4">
             <p className="text-sm font-semibold text-red-400">
               Something went wrong
             </p>
@@ -645,133 +687,313 @@ function App() {
             <p className="mt-1 text-sm text-slate-400">
               {error}
             </p>
-
           </div>
-
         )}
 
-
-        {notice && (
-
-          <div className="mb-6 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-
+        {isRuntimeConnected && notice && (
+          <div className="mb-5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] p-4">
             <p className="text-sm text-emerald-400">
               {notice}
             </p>
-
           </div>
-
         )}
 
+        {/* TWO-COLUMN RUNTIME CONNECTION PAGE (60% / 40% FULL-WIDTH SPLIT) */}
+        {!isRuntimeConnected && (
+          <section className="grid w-full flex-1 items-center gap-6 py-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-0 lg:py-6">
 
-        {/* RUNTIME CONNECTION */}
+            {/* LEFT SIDE (60%) — INTRODUCTION AND INSTRUCTIONS */}
+            <div className="w-full lg:pr-8">
 
-        {status !== "connected" && (
+              <h2 className="text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl xl:text-[42px] xl:leading-[1.15]">
+                Your machine learning lifecycle,
+                <span className="text-indigo-300">
+                  {" "}connected.
+                </span>
+              </h2>
 
-          <section className="max-w-xl rounded-xl border border-white/10 bg-white/[0.03] p-6">
+              <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-[15px]">
+                ModelOps brings your complete machine learning
+                workflow into one unified workspace. Manage
+                datasets, prepare data, train models, register
+                versions, deploy models and monitor their
+                performance.
+              </p>
 
-            <h3 className="text-lg font-semibold">
-              Connect Local Runtime
-            </h3>
+              {/* CONNECTION INSTRUCTIONS (WITH TOP DIVIDER LINE) */}
+              <div className="mt-5 border-t border-white/[0.08] pt-5">
 
-            <p className="mt-2 text-sm leading-6 text-slate-400">
-              Start your ModelOps Docker runtime and
-              retrieve the pairing code from its logs.
-            </p>
+                <h3 className="text-base font-semibold text-slate-200">
+                  Get connected
+                </h3>
 
-            <div className="mt-6">
+                <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                  Launch using the startup script or follow the manual steps below.
+                </p>
 
-              <label
-                htmlFor="pairing-code"
-                className="text-sm font-medium text-slate-300"
-              >
-                Runtime pairing code
-              </label>
+                {/* FIRST STEP — QUICK START SCRIPT */}
+                <div className="mt-4 flex gap-3.5 rounded-xl border border-indigo-400/20 bg-indigo-500/[0.06] p-3.5">
 
-              <input
-                id="pairing-code"
-                type="text"
-                value={pairingCode}
-                onChange={(event) =>
-                  setPairingCode(
-                    event.target.value.toUpperCase()
-                  )
-                }
-                placeholder="XXXXX-XXXXX"
-                maxLength={11}
-                autoComplete="off"
-                spellCheck={false}
-                className="mt-3 w-full rounded-lg border border-white/10 bg-[#080b12] px-4 py-3 font-mono tracking-widest text-white outline-none focus:border-indigo-400"
-              />
+                  <div className="grid size-9 shrink-0 place-items-center rounded-lg border border-indigo-400/30 bg-indigo-500/15 text-xs font-bold text-indigo-300">
+                    #
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-semibold text-white sm:text-[15px]">
+                        Execute the startup script
+                      </h4>
+
+                      <span className="rounded-md border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                        Quick Start
+                      </span>
+                    </div>
+
+                    <p className="mt-1 text-xs leading-5 text-slate-400 sm:text-[13px]">
+                      Run <code className="text-indigo-300">start-modelops-dev.bat</code> from the project root to start the runtime automatically, or follow the manual steps below.
+                    </p>
+
+                  </div>
+                </div>
+
+                {/* DIVIDER BETWEEN QUICK START AND MANUAL STEPS */}
+                <div className="my-3.5 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-white/[0.07]" />
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+                    Or follow these steps
+                  </span>
+                  <div className="h-px flex-1 bg-white/[0.07]" />
+                </div>
+
+                <div className="space-y-3.5">
+
+                  {/* MANUAL STEP 1 */}
+                  <div className="flex gap-3.5">
+
+                    <div className="grid size-9 shrink-0 place-items-center rounded-lg border border-indigo-400/20 bg-indigo-500/10 text-xs font-bold text-indigo-300">
+                      01
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+
+                      <h4 className="text-sm font-semibold text-slate-200 sm:text-[15px]">
+                        Start the ModelOps runtime
+                      </h4>
+
+                      <p className="mt-0.5 text-xs leading-5 text-slate-500 sm:text-[13px]">
+                        Make sure Docker Desktop is running,
+                        then start the services from the
+                        project root.
+                      </p>
+
+                      <code className="mt-1.5 block overflow-x-auto rounded-lg border border-white/[0.07] bg-black/25 px-3 py-2 text-xs text-indigo-300">
+                        docker compose up -d --build
+                      </code>
+
+                    </div>
+                  </div>
+
+                  {/* MANUAL STEP 2 */}
+                  <div className="flex gap-3.5">
+
+                    <div className="grid size-9 shrink-0 place-items-center rounded-lg border border-indigo-400/20 bg-indigo-500/10 text-xs font-bold text-indigo-300">
+                      02
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+
+                      <h4 className="text-sm font-semibold text-slate-200 sm:text-[15px]">
+                        Retrieve your pairing code
+                      </h4>
+
+                      <p className="mt-0.5 text-xs leading-5 text-slate-500 sm:text-[13px]">
+                        Retrieve the one-time authentication
+                        code generated by the backend.
+                      </p>
+
+                      <code className="mt-1.5 block overflow-x-auto rounded-lg border border-white/[0.07] bg-black/25 px-3 py-2 text-xs text-indigo-300">
+                        docker compose logs --tail=80 api
+                      </code>
+
+                    </div>
+                  </div>
+
+                  {/* MANUAL STEP 3 */}
+                  <div className="flex gap-3.5">
+
+                    <div className="grid size-9 shrink-0 place-items-center rounded-lg border border-indigo-400/20 bg-indigo-500/10 text-xs font-bold text-indigo-300">
+                      03
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+
+                      <h4 className="text-sm font-semibold text-slate-200 sm:text-[15px]">
+                        Authenticate your browser
+                      </h4>
+
+                      <p className="mt-0.5 text-xs leading-5 text-slate-500 sm:text-[13px]">
+                        Enter the pairing code in the form
+                        and select Pair Local Runtime.
+                      </p>
+
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+
+              {/* FOOTNOTE */}
+              <div className="mt-5 border-t border-white/[0.07] pt-3.5">
+                <p className="text-xs leading-5 text-slate-600">
+                  Your datasets and model artifacts remain in
+                  your local ModelOps environment. The frontend
+                  communicates with your runtime through
+                  authenticated API requests.
+                </p>
+              </div>
 
             </div>
 
+            {/* RIGHT SIDE (40%) — CONNECTION FORM (WITH LEFT VERTICAL DIVIDER LINE) */}
+            <div className="w-full lg:border-l lg:border-white/[0.08] lg:pl-8">
 
-            <button
-              onClick={handlePair}
-              disabled={
-                status === "connecting" ||
-                pairingCode.replace(/-/g, "").length !== 10
-              }
-              className="mt-5 w-full rounded-lg bg-indigo-500 px-5 py-3 font-semibold transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {status === "connecting"
-                ? "Connecting..."
-                : "Pair Local Runtime"}
-            </button>
+              <div className="rounded-2xl border border-white/[0.09] bg-[#0d121c] p-6 shadow-2xl shadow-black/20 sm:p-7">
 
+                {/* CARD HEADER */}
+                <div className="mb-5">
 
-            {hasSavedSession && (
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-400">
+                    RUNTIME AUTHENTICATION
+                  </p>
 
-              <button
-                onClick={handleRestore}
-                disabled={status === "connecting"}
-                className="mt-3 w-full rounded-lg border border-white/10 px-5 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-              >
-                Reconnect Remembered Device
-              </button>
+                  <h3 className="mt-1.5 text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    Connect your workspace
+                  </h3>
 
-            )}
+                  <p className="mt-1.5 text-sm leading-6 text-slate-400">
+                    Enter the pairing code generated by your
+                    local ModelOps runtime.
+                  </p>
 
-            <p className="mt-5 text-xs leading-6 text-slate-500">
-              Pair your browser with the local runtime once.
-              After pairing, ModelOps will remember this device
-              and reconnect automatically after browser reloads
-              or local runtime restarts.
-            </p>
+                </div>
+
+                {/* PAIRING CODE INPUT */}
+                <div>
+
+                  <label
+                    htmlFor="pairing-code"
+                    className="text-xs font-semibold text-slate-300 sm:text-[13px]"
+                  >
+                    Runtime pairing code
+                  </label>
+
+                  <input
+                    id="pairing-code"
+                    type="text"
+                    value={pairingCode}
+                    onChange={(event) =>
+                      setPairingCode(
+                        event.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9-]/g, "")
+                      )
+                    }
+                    placeholder="XXXXX-XXXXX"
+                    maxLength={11}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mt-2 w-full rounded-xl border border-white/10 bg-[#080b12] px-4 py-3 font-mono text-base tracking-[0.18em] text-white outline-none transition placeholder:text-slate-700 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-500/10"
+                  />
+
+                  <p className="mt-2 text-[11px] text-slate-600">
+                    The code is generated when the backend runtime starts.
+                  </p>
+
+                </div>
+
+                {/* PAIR BUTTON */}
+                <button
+                  type="button"
+                  onClick={handlePair}
+                  disabled={
+                    status === "connecting" ||
+                    pairingCode.replace(/-/g, "").length !== 10
+                  }
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {status === "connecting" ? (
+                    <>
+                      <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                      Connecting...
+                    </>
+                  ) : (
+                    "Pair Local Runtime"
+                  )}
+                </button>
+
+                {/* REMEMBERED DEVICE */}
+                {hasSavedSession && (
+                  <>
+                    <div className="my-4 flex items-center gap-3">
+                      <div className="h-px flex-1 bg-white/[0.07]" />
+
+                      <span className="text-[11px] uppercase tracking-wider text-slate-600">
+                        or
+                      </span>
+
+                      <div className="h-px flex-1 bg-white/[0.07]" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleRestore}
+                      disabled={status === "connecting"}
+                      className="w-full rounded-xl border border-white/10 px-5 py-3 text-xs font-semibold text-slate-300 transition hover:border-white/20 hover:bg-white/[0.04] disabled:opacity-40 sm:text-[13px]"
+                    >
+                      Reconnect Remembered Device
+                    </button>
+                  </>
+                )}
+
+                {/* SECURITY INFORMATION */}
+                <div className="mt-5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+
+                  <div className="flex items-center gap-2">
+                    <span className="size-1.5 rounded-full bg-emerald-400" />
+
+                    <p className="text-xs font-semibold text-slate-300 sm:text-[13px]">
+                      Secure local connection
+                    </p>
+                  </div>
+
+                  <p className="mt-1.5 text-xs leading-5 text-slate-500">
+                    Pairing codes are single-use and expire
+                    after 10 minutes. Once paired, this browser
+                    can restore its remembered device session
+                    automatically.
+                  </p>
+
+                </div>
+
+              </div>
+
+              {/* CARD FOOTER */}
+              <p className="mt-3 text-center text-[11px] text-slate-600">
+                ModelOps · Local ML Runtime · v0.1.0
+              </p>
+
+            </div>
 
           </section>
-
         )}
 
 
         {/* CONNECTED WORKSPACE */}
 
-        {status === "connected" && runtime && (
+        {isRuntimeConnected && (
 
           <section className="space-y-8">
-
-            {/* RUNTIME SUMMARY */}
-
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5">
-
-              <div>
-
-                <p className="text-sm font-semibold text-emerald-400">
-                  Runtime authenticated
-                </p>
-
-                <p className="mt-1 text-xs text-slate-400">
-                  {runtime.service} · v{runtime.version} · {runtime.environment}
-                </p>
-
-              </div>
-
-              <p className="font-mono text-xs text-slate-500">
-                {runtime.runtime_id}
-              </p>
-
-            </div>
 
 
             {/* OVERVIEW DASHBOARD */}
@@ -1625,12 +1847,14 @@ function App() {
 
 
         {/* FOOTER */}
+        {isRuntimeConnected && (
 
-        <footer className="mt-20 border-t border-white/10 pt-6 text-xs text-slate-600">
+          <footer className="mt-20 border-t border-white/10 pt-6 text-xs text-slate-600">
 
-          ModelOps · Open-source MLOps Platform · v0.1.0
+            ModelOps · Open-source MLOps Platform · v0.1.0
 
-        </footer>
+          </footer>
+        )}
 
       </div>
 
