@@ -27,7 +27,7 @@ import {
 import DeploymentDetailsWorkspace, {
     type DeploymentAction,
 } from "./DeploymentDetailsWorkspace";
-
+import WorkspaceSectionCard from "./WorkspaceSectionCard";
 
 interface ModelVersionOption {
     key: string;
@@ -686,36 +686,21 @@ export default function DeploymentsWorkspace() {
 
             {/* HEADER */}
 
-            <div className="flex flex-wrap items-start justify-between gap-4">
-
-                <div>
-
-                    <p className="text-sm font-medium uppercase tracking-[0.2em] text-indigo-400">
-                        Model Serving
-                    </p>
-
-                    <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                        Deployment Management
-                    </h2>
-
-                    <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
-                        Create model deployments, manage their runtime lifecycle,
-                        inspect endpoint health, and test predictions.
-                    </p>
-
-                </div>
-
-
-                <button
-                    type="button"
-                    onClick={handleRefresh}
-                    disabled={refreshing || loading}
-                    className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                >
-                    {refreshing ? "Refreshing..." : "Refresh"}
-                </button>
-
-            </div>
+            <WorkspaceSectionCard
+                eyebrow="MODEL SERVING"
+                title="Deployment management"
+                description="Create model deployments, manage their runtime lifecycle, configure resource profiles, inspect endpoint health, view container metrics and logs, and test model predictions."
+                action={
+                    <button
+                        type="button"
+                        onClick={handleRefresh}
+                        disabled={refreshing || loading}
+                        className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                    >
+                        {refreshing ? "Refreshing..." : "Refresh"}
+                    </button>
+                }
+            />
 
 
             {/* ERROR */}

@@ -36,6 +36,7 @@ import type {
     InferenceTelemetrySummary,
 } from "../services/telemetry";
 
+import WorkspaceSectionCard from "./WorkspaceSectionCard";
 
 function getErrorMessage(error: unknown): string {
 
@@ -928,35 +929,21 @@ function MonitoringWorkspace() {
 
             {/* HEADER */}
 
-            <div className="flex flex-wrap items-start justify-between gap-4">
-
-                <div>
-
-                    <p className="text-sm font-medium uppercase tracking-[0.2em] text-indigo-400">
-                        Model Observability
-                    </p>
-
-                    <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                        Monitoring Dashboard
-                    </h2>
-
-                    <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
-                        Monitor feature distribution changes, prediction drift,
-                        and historical model monitoring reports.
-                    </p>
-
-                </div>
-
-
-                <button
-                    onClick={handleRefresh}
-                    disabled={refreshing || loadingModels}
-                    className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                >
-                    {refreshing ? "Refreshing..." : "Refresh"}
-                </button>
-
-            </div>
+            <WorkspaceSectionCard
+                eyebrow="MODEL OBSERVABILITY"
+                title="Monitoring dashboard"
+                description="Track feature distribution changes, analyse prediction drift, configure reference baselines, inspect inference telemetry and review historical monitoring reports for registered models."
+                action={
+                    <button
+                        type="button"
+                        onClick={handleRefresh}
+                        disabled={refreshing || loadingModels}
+                        className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                    >
+                        {refreshing ? "Refreshing..." : "Refresh"}
+                    </button>
+                }
+            />
 
 
             {/* ERROR */}

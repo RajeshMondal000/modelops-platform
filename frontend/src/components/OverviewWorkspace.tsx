@@ -12,6 +12,7 @@ import { listRegisteredModels } from "../services/registry";
 import { listDeployments } from "../services/deployments";
 
 import type { WorkspaceView } from "./WorkspaceNavigation";
+import WorkspaceSectionCard from "./WorkspaceSectionCard";
 
 interface Props {
     datasets: Dataset[];
@@ -331,33 +332,16 @@ export default function OverviewWorkspace({
     return (
         <div className="space-y-7">
             {/* Introduction */}
-            <section className="relative overflow-hidden rounded-3xl border border-indigo-400/15 bg-[#111a2b] p-7 sm:p-9">
-                <div className="pointer-events-none absolute -right-16 -top-28 size-80 rounded-full bg-indigo-500/[0.12] blur-3xl" />
-                <div className="pointer-events-none absolute -bottom-32 left-1/3 size-72 rounded-full bg-violet-500/[0.08] blur-3xl" />
-
-                <div className="relative max-w-3xl">
-                    <p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-300">
-                        Your machine learning workspace
-                    </p>
-
-                    <h2 className="mt-4 text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl">
-                        From raw data to
-                        <span className="text-indigo-300">
-                            {" "}production models.
-                        </span>
-                    </h2>
-
-                    <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-400 sm:text-base">
-                        Prepare datasets, run experiments, register model
-                        versions, deploy models and monitor their behaviour
-                        from one connected workspace.
-                    </p>
-
-                    <div className="mt-7 flex flex-wrap gap-3">
+            <WorkspaceSectionCard
+                eyebrow="PLATFORM OVERVIEW"
+                title="From raw data to production models."
+                description="Prepare datasets, run experiments, compare models, manage registered versions, deploy serving containers and monitor model behaviour from one connected workspace."
+                action={
+                    <div className="flex flex-wrap gap-2">
                         <button
                             type="button"
                             onClick={() => onNavigate("datasets")}
-                            className="rounded-xl bg-indigo-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-400"
+                            className="rounded-lg bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
                         >
                             Open datasets
                         </button>
@@ -365,13 +349,13 @@ export default function OverviewWorkspace({
                         <button
                             type="button"
                             onClick={() => onNavigate("lineage")}
-                            className="rounded-xl border border-white/10 bg-white/[0.03] px-5 py-3 text-sm font-semibold text-slate-300 transition hover:bg-white/[0.07]"
+                            className="rounded-lg border border-white/10 bg-white/[0.03] px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.07]"
                         >
                             Explore lineage
                         </button>
                     </div>
-                </div>
-            </section>
+                }
+            />
 
             {/* Partial data warning */}
             {warning && (

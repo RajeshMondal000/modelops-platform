@@ -12,6 +12,7 @@ import { listRegisteredModels } from "../services/registry";
 import { listDeployments } from "../services/deployments";
 
 import type { WorkspaceView } from "./WorkspaceNavigation";
+import WorkspaceSectionCard from "./WorkspaceSectionCard";
 
 interface Props {
     datasets: Dataset[];
@@ -274,34 +275,45 @@ export default function DatasetLineageWorkspace({
 
     if (!selectedDataset) {
         return (
-            <section className="rounded-2xl border border-white/[0.07] bg-[#0d1420] p-8 text-center sm:p-12">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-300">
-                    Dataset lineage
-                </p>
+            <div className="space-y-6">
 
-                <h2 className="mt-3 text-xl font-semibold text-white">
-                    No dataset available
-                </h2>
+                <WorkspaceSectionCard
+                    eyebrow="DATA PROVENANCE"
+                    title="Dataset lineage explorer"
+                    description="Trace source datasets through preprocessing, model experiments, model registration and deployment."
+                />
 
-                <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
-                    Upload a dataset before exploring its preprocessing,
-                    training and deployment lineage.
-                </p>
+                <section className="rounded-2xl border border-white/[0.07] bg-[#0d1420] p-8 text-center sm:p-12">
+                    <h3 className="text-xl font-semibold text-white">
+                        No dataset available
+                    </h3>
 
-                <button
-                    type="button"
-                    onClick={() => onNavigate("datasets")}
-                    className="mt-6 rounded-xl bg-indigo-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-400"
-                >
-                    Open datasets
-                </button>
-            </section>
+                    <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
+                        Upload a dataset before exploring its preprocessing,
+                        training and deployment lineage.
+                    </p>
+
+                    <button
+                        type="button"
+                        onClick={() => onNavigate("datasets")}
+                        className="mt-6 rounded-xl bg-indigo-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-400"
+                    >
+                        Open datasets
+                    </button>
+                </section>
+
+            </div>
         );
     }
 
     return (
         <div className="space-y-6">
             {/* Dataset selection */}
+            <WorkspaceSectionCard
+                eyebrow="DATA PROVENANCE"
+                title="Dataset lineage explorer"
+                description="Follow the recorded relationships from an uploaded source dataset through preprocessing runs, generated train/test splits, training experiments, registered model versions and serving deployments."
+            />
             <section className="rounded-2xl border border-white/[0.07] bg-[#0d1420] p-5 sm:p-6">
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
                     <div>

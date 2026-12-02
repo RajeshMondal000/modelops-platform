@@ -38,7 +38,11 @@ import DatasetLineageWorkspace from "./components/DatasetLineageWorkspace";
 
 import WorkspaceNavigation, {
   MobileWorkspaceNavigation,
+  MobileRuntimeConnectionControl,
 } from "./components/WorkspaceNavigation";
+
+import WorkspaceSectionCard from "./components/WorkspaceSectionCard";
+
 import {
   WORKSPACE_META,
   type WorkspaceView,
@@ -557,6 +561,9 @@ function App() {
         <WorkspaceNavigation
           activeView={activeView}
           onNavigate={setActiveView}
+          runtime={runtime}
+          hasSavedSession={hasSavedSession}
+          onDisconnect={handleDisconnect}
         />
       )}
 
@@ -589,10 +596,6 @@ function App() {
                 <h1 className="mt-1 text-2xl font-bold tracking-tight text-white">
                   {WORKSPACE_META[activeView].title}
                 </h1>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  {WORKSPACE_META[activeView].description}
-                </p>
               </>
             ) : (
               <>
@@ -610,22 +613,13 @@ function App() {
           {/* CONNECTION STATUS AND ERROR */}
           <div className="flex min-w-0 flex-col items-end gap-1 text-right">
 
-            <div className="flex items-center gap-2">
-              <span
-                className={`text-sm font-semibold ${statusStyles[status]}`}
-              >
-                ● {statusLabels[status]}
-              </span>
-
-              {isRuntimeConnected && (
-                <button
-                  onClick={handleDisconnect}
-                  className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/5"
-                >
-                  Disconnect
-                </button>
-              )}
-            </div>
+            {!(status === "connected" && runtime) && (
+              <div className="flex items-center">
+                <span className={`text-sm font-medium ${statusStyles[status]}`}>
+                  ● {statusLabels[status]}
+                </span>
+              </div>
+            )}
 
             {/* ERROR DIRECTLY UNDER CONNECTION STATUS */}
             {!isRuntimeConnected && error && (
@@ -647,34 +641,6 @@ function App() {
             activeView={activeView}
             onNavigate={setActiveView}
           />
-        )}
-
-        {/* COMPACT RUNTIME STATUS */}
-        {status === "connected" && runtime && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.035] px-3 py-2">
-
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <div className="flex items-center gap-2">
-                <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
-
-                <span className="text-[11px] font-semibold text-emerald-300">
-                  Runtime authenticated
-                </span>
-              </div>
-
-              <span className="text-[11px] text-slate-500">
-                {runtime.service}
-                {" · "}
-                v{runtime.version}
-                {" · "}
-                {runtime.environment}
-              </span>
-            </div>
-
-            <span className="max-w-full truncate font-mono text-[9px] text-slate-600">
-              ID: {runtime.runtime_id}
-            </span>
-          </div>
         )}
 
         {/* CONNECTED WORKSPACE NOTIFICATIONS */}
@@ -1023,6 +989,16 @@ function App() {
 
             {activeView === "datasets" && (
               <>
+                <WorkspaceSectionCard
+                  eyebrow="DATA MANAGEMENT"
+                  title="Dataset workspace"
+                  description="Upload CSV datasets, inspect records, analyse column statistics and data quality, prepare training and test data, and reuse saved preprocessing pipelines."
+                  action={
+                    <span className="rounded-lg border border-indigo-400/20 bg-indigo-400/[0.05] px-3 py-2 text-xs font-semibold text-indigo-200">
+                      CSV · Local storage
+                    </span>
+                  }
+                />
 
                 {/* SUMMARY CARDS */}
 
@@ -1857,6 +1833,14 @@ function App() {
         )}
 
       </div>
+
+      {status === "connected" && runtime && (
+        <MobileRuntimeConnectionControl
+          runtime={runtime}
+          hasSavedSession={hasSavedSession}
+          onDisconnect={handleDisconnect}
+        />
+      )}
 
     </main>
 

@@ -23,6 +23,7 @@ import {
     deleteEmptyRegisteredModel,
 } from "../services/registry";
 
+import WorkspaceSectionCard from "./WorkspaceSectionCard";
 
 function getErrorMessage(error: unknown): string {
 
@@ -911,35 +912,21 @@ export default function ModelRegistryWorkspace() {
 
             {/* HEADER */}
 
-            <div className="flex flex-wrap items-center justify-between gap-4">
-
-                <div>
-
-                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-400">
-                        Model Lifecycle
-                    </p>
-
-                    <h2 className="mt-2 text-2xl font-bold tracking-tight">
-                        Model Registry & Inference
-                    </h2>
-
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-                        Register trained models, manage versions and aliases,
-                        and generate predictions using your local runtime.
-                    </p>
-
-                </div>
-
-
-                <button
-                    onClick={() => void handleRefreshWorkspace()}
-                    disabled={loading}
-                    className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                >
-                    {loading ? "Refreshing..." : "Refresh Registry"}
-                </button>
-
-            </div>
+            <WorkspaceSectionCard
+                eyebrow="MODEL LIFECYCLE"
+                title="Model registry and inference"
+                description="Register completed training experiments, manage model versions and aliases, control version lifecycle operations, and generate predictions using registered models."
+                action={
+                    <button
+                        type="button"
+                        onClick={() => void handleRefreshWorkspace()}
+                        disabled={loading}
+                        className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                    >
+                        {loading ? "Refreshing..." : "Refresh registry"}
+                    </button>
+                }
+            />
 
 
             {/* FEEDBACK */}

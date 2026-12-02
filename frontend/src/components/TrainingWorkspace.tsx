@@ -22,7 +22,7 @@ import {
     type CandidateResult,
 } from "../services/training";
 
-
+import WorkspaceSectionCard from "./WorkspaceSectionCard";
 
 const CLASSIFICATION_MODELS: ModelName[] = [
     "logistic_regression",
@@ -895,37 +895,21 @@ export default function TrainingWorkspace() {
 
         <section className="space-y-7">
 
-            {/* HEADER */}
-
-            <div className="flex flex-wrap items-center justify-between gap-4">
-
-                <div>
-
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-400">
-                        Model Development
-                    </p>
-
-                    <h2 className="mt-2 text-2xl font-bold tracking-tight">
-                        Training Workspace
-                    </h2>
-
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-                        Run experiments, compare algorithms and
-                        track model performance using MLflow.
-                    </p>
-
-                </div>
-
-                <a
-                    href="http://localhost:5000"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-indigo-300 transition hover:bg-white/5"
-                >
-                    Open MLflow ↗
-                </a>
-
-            </div>
+            <WorkspaceSectionCard
+                eyebrow="MODEL DEVELOPMENT"
+                title="Training workspace"
+                description="Configure classification and regression experiments, select candidate algorithms, run cross-validation, compare evaluation metrics and track experiment results through MLflow."
+                action={
+                    <a
+                        href="http://localhost:5000"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-indigo-300 transition hover:bg-white/5"
+                    >
+                        Open MLflow ↗
+                    </a>
+                }
+            />
 
 
             {/* SUMMARY CARDS */}
