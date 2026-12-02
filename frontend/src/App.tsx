@@ -17,6 +17,7 @@ import {
   restoreRuntimeSession,
   disconnectRuntime,
   getRuntimeInfo,
+  forgetRuntimeDevice,
   hasSavedRuntimeSession,
   type RuntimeConnectionStatus,
   type RuntimeInfo,
@@ -77,6 +78,9 @@ function getErrorMessage(error: unknown): string {
     : "An unexpected error occurred.";
 }
 
+const MANUAL_DISCONNECT_KEY =
+  "modelops.runtime.manually_disconnected";
+
 
 function App() {
 
@@ -94,6 +98,40 @@ function App() {
 
   const [hasSavedSession, setHasSavedSession] =
     useState(hasSavedRuntimeSession);
+
+  const [manuallyDisconnected, setManuallyDisconnected] =
+    useState(() => {
+      try {
+        return (
+          localStorage.getItem(MANUAL_DISCONNECT_KEY) === "true"
+        );
+      } catch {
+        return false;
+      }
+    });
+
+  const manuallyDisconnectedRef =
+    useRef(manuallyDisconnected);
+
+
+  function updateManualDisconnect(value: boolean) {
+
+    manuallyDisconnectedRef.current = value;
+
+    setManuallyDisconnected(value);
+
+    try {
+
+      if (value) {
+        localStorage.setItem(MANUAL_DISCONNECT_KEY, "true");
+      } else {
+        localStorage.removeItem(MANUAL_DISCONNECT_KEY);
+      }
+
+    } catch {
+      // Continue even if browser storage is unavailable.
+    }
+  }
 
   const [activeView, setActiveView] =
     useState<WorkspaceView>("overview");
@@ -193,7 +231,11 @@ function App() {
 
   useEffect(() => {
 
-    if (previewMode || !hasSavedSession) {
+    if (
+      previewMode ||
+      !hasSavedSession ||
+      manuallyDisconnected
+    ) {
       return;
     }
 
@@ -203,7 +245,11 @@ function App() {
 
     async function checkRuntime() {
 
-      if (!active || checking) {
+      if (
+        !active ||
+        checking ||
+        manuallyDisconnectedRef.current
+      ) {
         return;
       }
 
@@ -216,7 +262,9 @@ function App() {
         // token has expired.
         const info = await getRuntimeInfo();
 
-        if (!active) return;
+        if (!active || manuallyDisconnectedRef.current) {
+          return;
+        }
 
         setRuntime(info);
         setStatus("connected");
@@ -231,7 +279,9 @@ function App() {
 
           const result = await listDatasets();
 
-          if (!active) return;
+          if (!active || manuallyDisconnectedRef.current) {
+            return;
+          }
 
           setDatasets(result.items);
           setDatasetTotal(result.total);
@@ -293,7 +343,11 @@ function App() {
 
     };
 
-  }, [hasSavedSession, previewMode]);
+  }, [
+    hasSavedSession,
+    manuallyDisconnected,
+    previewMode,
+  ]);
 
 
   // ===================================
@@ -313,6 +367,7 @@ function App() {
       setPairingCode("");
 
       await establishConnection();
+      updateManualDisconnect(false);
 
     } catch (err) {
 
@@ -339,6 +394,7 @@ function App() {
       await restoreRuntimeSession();
 
       await establishConnection();
+      updateManualDisconnect(false);
 
     } catch (err) {
 
@@ -356,6 +412,9 @@ function App() {
 
   async function handleDisconnect() {
 
+    // Stop automatic reconnection immediately.
+    updateManualDisconnect(true);
+
     try {
 
       await disconnectRuntime();
@@ -368,13 +427,64 @@ function App() {
 
       setStatus("disconnected");
       setRuntime(null);
+
       setDatasets([]);
       setDatasetTotal(0);
+
       setSelectedPreview(null);
-      setHasSavedSession(hasSavedRuntimeSession());
       setSelectedProfile(null);
+
       setPreprocessingDataset(null);
       setApplyingDataset(null);
+
+      // The remembered refresh token is still available.
+      setHasSavedSession(hasSavedRuntimeSession());
+
+      setActiveView("overview");
+      setPreviewMode(false);
+
+    }
+  }
+
+  async function handleForgetDevice() {
+
+    const confirmed = window.confirm(
+      [
+        "Forget this browser permanently?",
+        "",
+        "The remembered device credentials will be revoked.",
+        "You will need a fresh runtime pairing code to connect again.",
+      ].join("\n"),
+    );
+
+    if (!confirmed) return;
+
+    updateManualDisconnect(true);
+
+    try {
+
+      await forgetRuntimeDevice();
+
+    } catch (err) {
+
+      setError(getErrorMessage(err));
+
+    } finally {
+
+      setStatus("disconnected");
+      setRuntime(null);
+
+      setDatasets([]);
+      setDatasetTotal(0);
+
+      setSelectedPreview(null);
+      setSelectedProfile(null);
+
+      setPreprocessingDataset(null);
+      setApplyingDataset(null);
+
+      setHasSavedSession(hasSavedRuntimeSession());
+
       setActiveView("overview");
       setPreviewMode(false);
 
@@ -590,6 +700,7 @@ function App() {
           onNavigate={setActiveView}
           runtime={runtime}
           hasSavedSession={hasSavedSession}
+          onForgetDevice={handleForgetDevice}
           onDisconnect={handleDisconnect}
         />
       )}
@@ -608,7 +719,7 @@ function App() {
           className={[
             "flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07]",
             isRuntimeConnected
-              ? "mb-6 pb-5"
+              ? "mb-3 pb-3"
               : "shrink-0 py-1 sm:py-1.5",
           ].join(" ")}
         >
@@ -1892,6 +2003,7 @@ function App() {
         <MobileRuntimeConnectionControl
           runtime={runtime}
           hasSavedSession={hasSavedSession}
+          onForgetDevice={handleForgetDevice}
           onDisconnect={handleDisconnect}
         />
       )}

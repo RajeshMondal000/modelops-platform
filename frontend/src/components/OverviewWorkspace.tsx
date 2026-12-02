@@ -330,7 +330,7 @@ export default function OverviewWorkspace({
     const recentActivity = activity.slice(0, 6);
 
     return (
-        <div className="space-y-7">
+        <div className="space-y-5">
             {/* Introduction */}
             <WorkspaceSectionCard
                 variant="featured"

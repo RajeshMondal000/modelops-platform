@@ -461,20 +461,17 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return response.json();
 }
 
-
 // =====================================================
-// DISCONNECT
+// DISCONNECT / FORGET REMEMBERED DEVICE
 // =====================================================
 
+/**
+ * Temporarily disconnect the browser from the runtime.
+ *
+ * Revokes the current access session but preserves the
+ * remembered-device refresh token for future reconnection.
+ */
 export async function disconnectRuntime(): Promise<void> {
-
-    const refreshToken = getRefreshToken();
-
-    const responseBody = refreshToken
-        ? JSON.stringify({
-            refresh_token: refreshToken,
-        })
-        : undefined;
 
     const response = await authenticatedRuntimeFetch(
         "/api/v1/auth/disconnect",
@@ -483,19 +480,51 @@ export async function disconnectRuntime(): Promise<void> {
 
             headers: {
                 Accept: "application/json",
-                ...(responseBody
+            },
+        },
+    );
+
+    await response.json();
+
+    // Keep the refresh token so this browser can reconnect.
+    clearAccessToken();
+}
+
+
+/**
+ * Permanently forget this browser.
+ *
+ * Revokes both the access session and remembered device.
+ */
+export async function forgetRuntimeDevice(): Promise<void> {
+
+    const refreshToken = getRefreshToken();
+
+    const response = await authenticatedRuntimeFetch(
+        "/api/v1/auth/disconnect",
+        {
+            method: "POST",
+
+            headers: {
+                Accept: "application/json",
+
+                ...(refreshToken
                     ? {
                         "Content-Type": "application/json",
                     }
                     : {}),
             },
 
-            body: responseBody,
+            body: refreshToken
+                ? JSON.stringify({
+                    refresh_token: refreshToken,
+                })
+                : undefined,
         },
     );
 
     await response.json();
 
-    // Only discard the remembered credential after the backend confirms disconnect.
+    // Permanently remove both credentials.
     clearSavedCredentials();
 }

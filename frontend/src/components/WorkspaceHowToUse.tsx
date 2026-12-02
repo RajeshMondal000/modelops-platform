@@ -158,7 +158,7 @@ export default function WorkspaceHowToUse({
                     id="workspace-how-to-use"
                     role="dialog"
                     aria-label={guide.heading}
-                    className="absolute right-0 top-full z-50 mt-3 w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/10 bg-[#111925] shadow-2xl shadow-black/40"
+                    className="absolute right-0 top-full z-50 mt-3 w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/10 bg-[#111925] text-left shadow-2xl shadow-black/40"
                 >
 
                     <div className="border-b border-white/[0.07] px-5 py-4">

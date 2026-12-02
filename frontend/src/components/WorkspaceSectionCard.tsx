@@ -101,7 +101,7 @@ export default function WorkspaceSectionCard({
 }: Props) {
     if (variant === "featured") {
         return (
-            <section className="relative isolate overflow-hidden rounded-3xl border border-indigo-400/20 px-6 py-5 sm:px-10 sm:py-7 lg:px-12 lg:py-9">
+            <section className="relative isolate overflow-hidden rounded-3xl border border-indigo-400/20 px-6 py-4 sm:px-10 sm:py-5 lg:px-12 lg:py-7">
                 {/* Full-card background with 40% blur / 20% fade / 40% sharp split */}
                 <CardBackground src={imageSrc} alt={imageAlt} featured />
 
