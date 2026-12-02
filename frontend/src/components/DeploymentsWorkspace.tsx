@@ -690,7 +690,7 @@ export default function DeploymentsWorkspace() {
                 eyebrow="MODEL SERVING"
                 title="Deployment management"
                 description="Create model deployments, manage their runtime lifecycle, configure resource profiles, inspect endpoint health, view container metrics and logs, and test model predictions."
-                imageSrc="/images/modelops-deployments.png"
+                imageSrc="/images/modelops-deployments.webp"
                 imageAlt="Containerized machine learning model deployment architecture"
             />
 

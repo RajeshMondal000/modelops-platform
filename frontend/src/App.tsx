@@ -43,7 +43,7 @@ import WorkspaceNavigation, {
 
 import WorkspaceSectionCard from "./components/WorkspaceSectionCard";
 import WorkspaceHowToUse from "./components/WorkspaceHowToUse";
-
+import PreviewWorkspace from "./components/PreviewWorkspace";
 import {
   WORKSPACE_META,
   type WorkspaceView,
@@ -96,6 +96,8 @@ function App() {
 
   const [activeView, setActiveView] =
     useState<WorkspaceView>("overview");
+
+  const [previewMode, setPreviewMode] = useState(false);
 
   // Reset the document scroll position whenever the user
   // switches between major workspaces.
@@ -190,7 +192,7 @@ function App() {
 
   useEffect(() => {
 
-    if (!hasSavedSession) {
+    if (previewMode || !hasSavedSession) {
       return;
     }
 
@@ -290,7 +292,7 @@ function App() {
 
     };
 
-  }, [hasSavedSession]);
+  }, [hasSavedSession, previewMode]);
 
 
   // ===================================
@@ -373,8 +375,21 @@ function App() {
       setPreprocessingDataset(null);
       setApplyingDataset(null);
       setActiveView("overview");
+      setPreviewMode(false);
 
     }
+  }
+
+  function handleEnterPreview() {
+    setError(null);
+    setNotice(null);
+    setActiveView("overview");
+    setPreviewMode(true);
+  }
+
+  function handleExitPreview() {
+    setPreviewMode(false);
+    setActiveView("overview");
   }
 
 
@@ -552,6 +567,16 @@ function App() {
 
   const isRuntimeConnected =
     status === "connected" && runtime !== null;
+
+  // Preview runs independently of runtime authentication.
+  // The demo workspace contains only local sample data.
+  if (previewMode) {
+    return (
+      <PreviewWorkspace
+        onExit={handleExitPreview}
+      />
+    );
+  }
 
 
   return (
@@ -929,6 +954,39 @@ function App() {
                   </>
                 )}
 
+                {/* PREVIEW WEBSITE */}
+
+                <div className="mt-5 border-t border-white/[0.07] pt-5">
+
+                  <div className="mb-3">
+                    <p className="text-sm font-semibold text-slate-200">
+                      Just exploring ModelOps?
+                    </p>
+
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      Explore the platform without starting Docker or
+                      connecting a local backend. Preview uses fictional
+                      datasets, experiments, models and deployments.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleEnterPreview}
+                    disabled={status === "connecting"}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-500/[0.08] px-5 py-3 text-sm font-semibold text-indigo-200 transition hover:border-indigo-400/50 hover:bg-indigo-500/[0.15] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Preview Website
+
+                    <span aria-hidden="true">↗</span>
+                  </button>
+
+                  <p className="mt-2 text-center text-[10px] text-slate-600">
+                    No pairing code or local runtime required.
+                  </p>
+
+                </div>
+
                 {/* SECURITY INFORMATION */}
                 <div className="mt-5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
 
@@ -999,7 +1057,7 @@ function App() {
                   eyebrow="DATA MANAGEMENT"
                   title="Dataset workspace"
                   description="Upload CSV datasets, inspect records, analyse column statistics and data quality, prepare training and test data, and reuse saved preprocessing pipelines."
-                  imageSrc="/images/modelops-datasets.png"
+                  imageSrc="/images/modelops-datasets.webp"
                   imageAlt="Dataset ingestion, CSV analysis and data preparation"
                 />
 

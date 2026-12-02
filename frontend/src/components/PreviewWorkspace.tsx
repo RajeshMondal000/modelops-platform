@@ -1,0 +1,1450 @@
+import { useLayoutEffect, useState } from "react";
+import type { ReactNode } from "react";
+import WorkspaceSectionCard from "./WorkspaceSectionCard";
+import WorkspaceHowToUse from "./WorkspaceHowToUse";
+
+import {
+    WORKSPACE_NAV_GROUPS,
+    WORKSPACE_META,
+    type WorkspaceView,
+} from "./workspaceNavgroupMeta";
+
+interface Props {
+    onExit: () => void;
+}
+
+const DEMO_DATASETS = [
+    {
+        name: "customer_churn_sample.csv",
+        rows: "7,043",
+        columns: 21,
+        size: "1.8 MB",
+        status: "Processed",
+    },
+    {
+        name: "titanic_survival_sample.csv",
+        rows: "891",
+        columns: 12,
+        size: "96 KB",
+        status: "Processed",
+    },
+    {
+        name: "house_prices_sample.csv",
+        rows: "1,460",
+        columns: 81,
+        size: "420 KB",
+        status: "Uploaded",
+    },
+];
+
+const DEMO_TRAINING_RUNS = [
+    {
+        id: "demo-run-a81c2",
+        name: "Random Forest Classifier",
+        dataset: "customer_churn_sample",
+        status: "Completed",
+        score: "0.884",
+        duration: "42 sec",
+    },
+    {
+        id: "demo-run-b73d9",
+        name: "Logistic Regression",
+        dataset: "customer_churn_sample",
+        status: "Completed",
+        score: "0.821",
+        duration: "18 sec",
+    },
+    {
+        id: "demo-run-c92e4",
+        name: "Decision Tree Classifier",
+        dataset: "customer_churn_sample",
+        status: "Completed",
+        score: "0.846",
+        duration: "24 sec",
+    },
+];
+
+const DEMO_FEATURE_DRIFT = [
+    { name: "MonthlyCharges", psi: 0.24, level: "Moderate" },
+    { name: "Tenure", psi: 0.08, level: "Stable" },
+    { name: "TotalCharges", psi: 0.19, level: "Moderate" },
+    { name: "Contract", psi: 0.04, level: "Stable" },
+    { name: "InternetService", psi: 0.32, level: "High" },
+];
+
+const DEMO_ACTIVITY = [
+    {
+        title: "Model deployment created",
+        detail: "customer-churn-api · Production",
+        time: "Today · 10:42 AM",
+    },
+    {
+        title: "Model version registered",
+        detail: "customer-churn-classifier · v2",
+        time: "Today · 10:15 AM",
+    },
+    {
+        title: "Training experiment completed",
+        detail: "Random Forest Classifier",
+        time: "Yesterday · 4:35 PM",
+    },
+    {
+        title: "Dataset preprocessing completed",
+        detail: "customer_churn_sample.csv",
+        time: "Yesterday · 3:50 PM",
+    },
+];
+
+const DEMO_MODELS = [
+    {
+        name: "customer-churn-classifier",
+        version: "2",
+        framework: "Scikit-learn",
+        status: "READY",
+        accuracy: "88.4%",
+        alias: "champion",
+    },
+    {
+        name: "titanic-survival-classifier",
+        version: "1",
+        framework: "Scikit-learn",
+        status: "READY",
+        accuracy: "84.7%",
+        alias: "staging",
+    },
+];
+
+const DEMO_DEPLOYMENTS = [
+    {
+        name: "customer-churn-api",
+        model: "customer-churn-classifier",
+        version: "2",
+        environment: "Production",
+        status: "Running",
+        cpu: "0.5 CPU",
+        memory: "412 MB / 512 MB",
+        profile: "Small",
+    },
+    {
+        name: "titanic-prediction-api",
+        model: "titanic-survival-classifier",
+        version: "1",
+        environment: "Development",
+        status: "Stopped",
+        cpu: "1 CPU",
+        memory: "—",
+        profile: "Standard",
+    },
+];
+
+const DEMO_WORKFLOW = [
+    {
+        number: "01",
+        title: "Dataset ingestion",
+        detail: "Import and inspect source datasets.",
+        view: "datasets" as WorkspaceView,
+    },
+    {
+        number: "02",
+        title: "Data preparation",
+        detail: "Clean data and generate train/test splits.",
+        view: "datasets" as WorkspaceView,
+    },
+    {
+        number: "03",
+        title: "Model training",
+        detail: "Compare algorithms and evaluate experiments.",
+        view: "training" as WorkspaceView,
+    },
+    {
+        number: "04",
+        title: "Model registration",
+        detail: "Manage model versions and aliases.",
+        view: "registry" as WorkspaceView,
+    },
+    {
+        number: "05",
+        title: "Model deployment",
+        detail: "Create isolated serving containers.",
+        view: "deployments" as WorkspaceView,
+    },
+    {
+        number: "06",
+        title: "Model monitoring",
+        detail: "Track inference behaviour and data drift.",
+        view: "monitoring" as WorkspaceView,
+    },
+];
+
+function DemoBadge({
+    children,
+}: {
+    children: ReactNode;
+}) {
+    return (
+        <span className="inline-flex rounded-md border border-indigo-400/20 bg-indigo-400/[0.07] px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-indigo-300">
+            {children}
+        </span>
+    );
+}
+
+function DemoStatus({
+    value,
+}: {
+    value: string;
+}) {
+    const style =
+        value.toLowerCase() === "running" ||
+            value.toLowerCase() === "completed" ||
+            value.toLowerCase() === "ready" ||
+            value.toLowerCase() === "processed"
+            ? "border-emerald-400/15 bg-emerald-400/[0.06] text-emerald-300"
+            : value.toLowerCase() === "high" ||
+                value.toLowerCase() === "moderate"
+                ? "border-amber-400/15 bg-amber-400/[0.06] text-amber-300"
+                : "border-white/10 bg-white/[0.04] text-slate-400";
+
+    return (
+        <span className={`inline-flex rounded-md border px-2 py-1 text-[10px] font-semibold ${style}`}>
+            {value}
+        </span>
+    );
+}
+
+function DemoMetric({
+    label,
+    value,
+    detail,
+}: {
+    label: string;
+    value: string;
+    detail: string;
+}) {
+    return (
+        <div className="rounded-xl border border-white/[0.07] bg-[#0d1420] p-4 sm:p-5">
+            <p className="text-xs text-slate-500">
+                {label}
+            </p>
+
+            <p className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                {value}
+            </p>
+
+            <p className="mt-1.5 text-[10px] text-slate-600 sm:text-xs">
+                {detail}
+            </p>
+        </div>
+    );
+}
+
+function DemoPanel({
+    title,
+    description,
+    children,
+    action,
+}: {
+    title: string;
+    description?: string;
+    children: ReactNode;
+    action?: ReactNode;
+}) {
+    return (
+        <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#0d1420]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4 sm:px-6">
+                <div>
+                    <h3 className="text-base font-semibold text-white">
+                        {title}
+                    </h3>
+
+                    {description && (
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                            {description}
+                        </p>
+                    )}
+                </div>
+
+                {action}
+            </div>
+
+            <div className="p-5 sm:p-6">
+                {children}
+            </div>
+        </section>
+    );
+}
+
+function DemoUnavailableButton({
+    children,
+}: {
+    children: React.ReactNode;
+}) {
+    return (
+        <button
+            type="button"
+            disabled
+            title="Available after connecting your local runtime"
+            className="cursor-not-allowed rounded-lg border border-white/10 bg-white/[0.025] px-3 py-2 text-xs font-semibold text-slate-500 opacity-70"
+        >
+            {children}
+        </button>
+    );
+}
+
+
+/* ---------------------------------------------
+   PREVIEW INTRODUCTION
+--------------------------------------------- */
+
+function PreviewSectionIntro({
+    view,
+}: {
+    view: WorkspaceView;
+}) {
+    const common = {
+        datasets: {
+            eyebrow: "DATA MANAGEMENT",
+            title: "Dataset workspace",
+            description:
+                "Upload CSV datasets, inspect records, analyse column statistics and data quality, prepare training and test data, and reuse saved preprocessing pipelines.",
+            imageSrc: "/images/modelops-datasets.png",
+            imageAlt: "Dataset ingestion and data analysis",
+        },
+        lineage: {
+            eyebrow: "DATA PROVENANCE",
+            title: "Dataset lineage explorer",
+            description:
+                "Trace a source dataset through preprocessing, training experiments, model registration and deployment. Understand how each stage contributes to a production model.",
+            imageSrc: "/images/modelops-lineage.png",
+            imageAlt: "Machine learning dataset lineage",
+        },
+        training: {
+            eyebrow: "MODEL DEVELOPMENT",
+            title: "Training workspace",
+            description:
+                "Configure classification and regression experiments, compare candidate algorithms, evaluate model performance and track training results through MLflow.",
+            imageSrc: "/images/modelops-training.png",
+            imageAlt: "Machine learning training and experiment evaluation",
+        },
+        registry: {
+            eyebrow: "MODEL LIFECYCLE",
+            title: "Model registry and inference",
+            description:
+                "Register completed experiments, manage model versions and aliases, inspect model metadata and explore how registered models are used for inference.",
+            imageSrc: "/images/modelops-registry.png",
+            imageAlt: "Machine learning model registry",
+        },
+        deployments: {
+            eyebrow: "MODEL SERVING",
+            title: "Deployment management",
+            description:
+                "Explore model deployment configurations, isolated serving containers, resource profiles, endpoint health, runtime metrics and prediction testing.",
+            imageSrc: "/images/modelops-deployments.png",
+            imageAlt: "Containerized model deployment",
+        },
+        monitoring: {
+            eyebrow: "MODEL OBSERVABILITY",
+            title: "Monitoring dashboard",
+            description:
+                "Inspect model monitoring reports, feature distribution changes, prediction drift, reference baselines and inference telemetry.",
+            imageSrc: "/images/modelops-monitoring.png",
+            imageAlt: "Model observability and drift monitoring",
+        },
+    };
+
+    if (view === "overview") {
+        return (
+            <WorkspaceSectionCard
+                variant="featured"
+                eyebrow="WELCOME TO MODELOPS · PREVIEW"
+                title="Build, manage and deploy machine learning models in one place."
+                description="Explore the complete ModelOps experience using illustrative sample data. Discover dataset management, preprocessing, experiment tracking, model registration, containerized deployment and model monitoring — all without connecting a local backend."
+                imageSrc="/images/modelops-overview.png"
+                imageAlt="ModelOps machine learning lifecycle overview"
+            />
+        );
+    }
+
+    return (
+        <WorkspaceSectionCard
+            eyebrow={common[view].eyebrow}
+            title={common[view].title}
+            description={common[view].description}
+            imageSrc={common[view].imageSrc}
+            imageAlt={common[view].imageAlt}
+        />
+    );
+}
+
+
+/* ---------------------------------------------
+   OVERVIEW DEMO
+--------------------------------------------- */
+
+function PreviewOverview({
+    onNavigate,
+}: {
+    onNavigate: (view: WorkspaceView) => void;
+}) {
+    return (
+        <div className="space-y-6">
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                <DemoMetric
+                    label="Datasets"
+                    value="3"
+                    detail="Illustrative source files"
+                />
+
+                <DemoMetric
+                    label="Preprocessing runs"
+                    value="5"
+                    detail="Example preparation history"
+                />
+
+                <DemoMetric
+                    label="Training experiments"
+                    value="8"
+                    detail="6 completed · 2 archived"
+                />
+
+                <DemoMetric
+                    label="Model versions"
+                    value="3"
+                    detail="2 registered models"
+                />
+
+                <DemoMetric
+                    label="Deployments"
+                    value="2"
+                    detail="1 running · 1 stopped"
+                />
+            </div>
+
+
+            <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
+
+                <DemoPanel
+                    title="Your ML workflow"
+                    description="Explore the different stages of the machine learning lifecycle."
+                >
+                    <div className="space-y-2.5">
+                        {DEMO_WORKFLOW.map((step) => (
+                            <button
+                                type="button"
+                                key={step.number}
+                                onClick={() => onNavigate(step.view)}
+                                className="flex w-full items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.015] p-3 text-left transition hover:border-indigo-400/20 hover:bg-indigo-500/[0.04]"
+                            >
+                                <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-indigo-400/20 bg-indigo-500/[0.08] text-[10px] font-bold text-indigo-300">
+                                    {step.number}
+                                </span>
+
+                                <span className="min-w-0 flex-1">
+                                    <span className="block text-sm font-semibold text-slate-200">
+                                        {step.title}
+                                    </span>
+
+                                    <span className="mt-1 block text-xs text-slate-500">
+                                        {step.detail}
+                                    </span>
+                                </span>
+
+                                <span className="text-xs text-slate-600">
+                                    →
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+                </DemoPanel>
+
+
+                <DemoPanel
+                    title="Recent activity"
+                    description="Example records from a sample ML project."
+                >
+                    <div className="space-y-4">
+                        {DEMO_ACTIVITY.map((item) => (
+                            <div
+                                key={item.title}
+                                className="flex gap-3"
+                            >
+                                <span className="mt-1.5 size-2 shrink-0 rounded-full bg-indigo-400" />
+
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-medium text-slate-200">
+                                        {item.title}
+                                    </p>
+
+                                    <p className="mt-1 truncate text-xs text-slate-500">
+                                        {item.detail}
+                                    </p>
+
+                                    <p className="mt-1.5 text-[10px] text-slate-600">
+                                        {item.time}
+                                    </p>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </DemoPanel>
+            </div>
+
+
+            <DemoPanel
+                title="Sample datasets"
+                description="Fictional records used to demonstrate the dataset workspace."
+            >
+                <div className="grid gap-3 md:grid-cols-3">
+                    {DEMO_DATASETS.map((dataset) => (
+                        <div
+                            key={dataset.name}
+                            className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <DemoBadge>CSV</DemoBadge>
+                                <DemoStatus value={dataset.status} />
+                            </div>
+
+                            <p className="mt-3 truncate text-sm font-semibold text-slate-200">
+                                {dataset.name}
+                            </p>
+
+                            <p className="mt-2 text-xs text-slate-500">
+                                {dataset.rows} rows · {dataset.columns} columns
+                            </p>
+                        </div>
+                    ))}
+                </div>
+            </DemoPanel>
+        </div>
+    );
+}
+
+
+/* ---------------------------------------------
+   DATASETS DEMO
+--------------------------------------------- */
+
+function PreviewDatasets() {
+    return (
+        <div className="space-y-5">
+
+            <div className="grid gap-3 sm:grid-cols-3">
+                <DemoMetric label="Total datasets" value="3" detail="Example records" />
+                <DemoMetric label="Stored files" value="3" detail="Sample CSV files" />
+                <DemoMetric label="Preprocessing runs" value="5" detail="Illustrative pipelines" />
+            </div>
+
+            <DemoPanel
+                title="Dataset catalogue"
+                description="A sample of how uploaded datasets and their metadata appear."
+                action={<DemoUnavailableButton>+ Upload dataset</DemoUnavailableButton>}
+            >
+                <div className="overflow-x-auto">
+                    <table className="w-full min-w-[650px] text-left text-sm">
+                        <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                            <tr>
+                                <th className="px-3 py-3">Dataset</th>
+                                <th className="px-3 py-3">Rows</th>
+                                <th className="px-3 py-3">Columns</th>
+                                <th className="px-3 py-3">Size</th>
+                                <th className="px-3 py-3">Status</th>
+                                <th className="px-3 py-3">Actions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-white/[0.06]">
+                            {DEMO_DATASETS.map((dataset) => (
+                                <tr key={dataset.name}>
+                                    <td className="px-3 py-4 font-medium text-slate-200">
+                                        {dataset.name}
+                                    </td>
+
+                                    <td className="px-3 py-4 tabular-nums text-slate-400">
+                                        {dataset.rows}
+                                    </td>
+
+                                    <td className="px-3 py-4 tabular-nums text-slate-400">
+                                        {dataset.columns}
+                                    </td>
+
+                                    <td className="px-3 py-4 text-slate-400">
+                                        {dataset.size}
+                                    </td>
+
+                                    <td className="px-3 py-4">
+                                        <DemoStatus value={dataset.status} />
+                                    </td>
+
+                                    <td className="px-3 py-4">
+                                        <span className="text-[10px] text-slate-600">
+                                            Preview · Profile
+                                        </span>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Dataset preview"
+                description="Example rows from customer_churn_sample.csv."
+                action={<DemoBadge>Sample records</DemoBadge>}
+            >
+                <div className="overflow-x-auto">
+                    <table className="w-full min-w-[650px] text-left text-xs">
+                        <thead className="bg-white/[0.03] text-slate-500">
+                            <tr>
+                                {["CustomerID", "Tenure", "Contract", "MonthlyCharges", "Churn"].map((column) => (
+                                    <th key={column} className="px-4 py-3 font-semibold">
+                                        {column}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-white/[0.05] text-slate-300">
+                            {[
+                                ["C0001", "12", "Month-to-month", "$69.50", "Yes"],
+                                ["C0002", "48", "Two year", "$89.20", "No"],
+                                ["C0003", "7", "Month-to-month", "$45.10", "Yes"],
+                                ["C0004", "36", "One year", "$78.90", "No"],
+                            ].map((row) => (
+                                <tr key={row[0]}>
+                                    {row.map((cell, index) => (
+                                        <td key={index} className="px-4 py-3">
+                                            {cell}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Data preparation"
+                description="Example preprocessing pipeline configuration."
+            >
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {[
+                        ["Missing values", "Median / most frequent"],
+                        ["Numeric scaling", "StandardScaler"],
+                        ["Categorical encoding", "One-hot encoding"],
+                        ["Train/test split", "80% / 20%"],
+                    ].map(([label, value]) => (
+                        <div key={label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                            <p className="text-[10px] text-slate-500">{label}</p>
+                            <p className="mt-2 text-xs font-semibold text-slate-200">{value}</p>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-slate-500">
+                        Pipeline: churn-cleaning-v1
+                    </p>
+                    <DemoUnavailableButton>Prepare dataset</DemoUnavailableButton>
+                </div>
+            </DemoPanel>
+        </div>
+    );
+}
+
+
+/* ---------------------------------------------
+   LINEAGE DEMO
+--------------------------------------------- */
+
+function PreviewLineage() {
+    const nodes = [
+        ["01", "Source dataset", "customer_churn_sample.csv · 7,043 rows"],
+        ["02", "Preprocessing run", "prep-demo-2026-001 · Train/test split"],
+        ["03", "Training experiment", "run-demo-a81c2 · Random Forest"],
+        ["04", "Registered model", "customer-churn-classifier · Version 2"],
+        ["05", "Deployment", "customer-churn-api · Production"],
+    ];
+
+    return (
+        <div className="space-y-5">
+            <DemoPanel
+                title="Selected source dataset"
+                description="The following lineage graph is generated from fictional sample records."
+                action={<DemoBadge>Demo lineage</DemoBadge>}
+            >
+                <div className="grid gap-3 sm:grid-cols-3">
+                    <DemoMetric label="Rows" value="7,043" detail="Source records" />
+                    <DemoMetric label="Columns" value="21" detail="Input features" />
+                    <DemoMetric label="File type" value="CSV" detail="Sample dataset" />
+                </div>
+            </DemoPanel>
+
+            <DemoPanel
+                title="Lifecycle lineage"
+                description="Illustrative relationships from original dataset to serving deployment."
+            >
+                <div className="mx-auto max-w-3xl space-y-0">
+                    {nodes.map(([number, title, detail], index) => (
+                        <div key={number}>
+                            <div className="flex items-center gap-4 rounded-xl border border-white/[0.08] bg-white/[0.025] p-4">
+                                <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-indigo-400/20 bg-indigo-500/[0.08] text-xs font-bold text-indigo-300">
+                                    {number}
+                                </span>
+
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-semibold text-slate-200">
+                                        {title}
+                                    </p>
+
+                                    <p className="mt-1 break-words text-xs text-slate-500">
+                                        {detail}
+                                    </p>
+                                </div>
+
+                                <DemoBadge>Sample</DemoBadge>
+                            </div>
+
+                            {index < nodes.length - 1 && (
+                                <div className="flex h-8 items-center pl-8">
+                                    <div className="h-full border-l border-dashed border-indigo-400/30" />
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            </DemoPanel>
+        </div>
+    );
+}
+
+
+/* ---------------------------------------------
+   TRAINING DEMO
+--------------------------------------------- */
+
+function PreviewTraining() {
+    return (
+        <div className="space-y-5">
+
+            <div className="grid gap-3 sm:grid-cols-3">
+                <DemoMetric label="Total experiments" value="8" detail="Sample experiment history" />
+                <DemoMetric label="Completed" value="6" detail="Illustrative completed runs" />
+                <DemoMetric label="Best F1 score" value="0.884" detail="Random Forest sample" />
+            </div>
+
+            <DemoPanel
+                title="Experiment configuration"
+                description="Example settings used to demonstrate the training interface."
+                action={<DemoBadge>Read-only demo</DemoBadge>}
+            >
+                <div className="grid gap-4 sm:grid-cols-2">
+                    {[
+                        ["Prepared dataset", "customer_churn_sample"],
+                        ["Task type", "Classification"],
+                        ["Candidate models", "Logistic Regression, Random Forest, Decision Tree"],
+                        ["Selection metric", "F1 weighted"],
+                        ["Cross-validation", "3 folds"],
+                        ["Random state", "42"],
+                    ].map(([label, value]) => (
+                        <div key={label}>
+                            <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                {label}
+                            </p>
+
+                            <div className="rounded-lg border border-white/[0.07] bg-[#080d16] px-3 py-3 text-xs text-slate-300">
+                                {value}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-[11px] text-slate-600">
+                        Real experiments require a connected runtime.
+                    </p>
+                    <DemoUnavailableButton>Start training experiment</DemoUnavailableButton>
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Candidate model comparison"
+                description="Fictional evaluation metrics for the demonstration dataset."
+            >
+                <div className="overflow-x-auto">
+                    <table className="w-full min-w-[550px] text-left text-xs">
+                        <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                            <tr>
+                                <th className="px-3 py-3">Algorithm</th>
+                                <th className="px-3 py-3">Accuracy</th>
+                                <th className="px-3 py-3">Precision</th>
+                                <th className="px-3 py-3">Recall</th>
+                                <th className="px-3 py-3">F1 weighted</th>
+                            </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-white/[0.06] text-slate-300">
+                            {[
+                                ["Random Forest", "89.1%", "88.7%", "88.2%", "0.884"],
+                                ["Logistic Regression", "83.0%", "82.5%", "81.8%", "0.821"],
+                                ["Decision Tree", "85.2%", "84.9%", "84.3%", "0.846"],
+                            ].map((row) => (
+                                <tr key={row[0]}>
+                                    {row.map((cell, index) => (
+                                        <td key={index} className={`px-3 py-4 ${index === 4 ? "font-bold text-emerald-300" : ""}`}>
+                                            {cell}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Training history"
+                description="Example experiment records."
+            >
+                <div className="space-y-3">
+                    {DEMO_TRAINING_RUNS.map((run) => (
+                        <div key={run.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold text-slate-200">
+                                    {run.name}
+                                </p>
+
+                                <p className="mt-1 truncate text-[10px] text-slate-600">
+                                    {run.id} · {run.dataset}
+                                </p>
+                            </div>
+
+                            <span className="text-xs tabular-nums text-slate-400">
+                                F1 {run.score}
+                            </span>
+
+                            <span className="text-xs text-slate-500">
+                                {run.duration}
+                            </span>
+
+                            <DemoStatus value={run.status} />
+                        </div>
+                    ))}
+                </div>
+            </DemoPanel>
+        </div>
+    );
+}
+
+
+/* ---------------------------------------------
+   REGISTRY DEMO
+--------------------------------------------- */
+
+function PreviewRegistry() {
+    return (
+        <div className="space-y-5">
+
+            <div className="grid gap-3 sm:grid-cols-3">
+                <DemoMetric label="Registered models" value="2" detail="Sample model catalogue" />
+                <DemoMetric label="Total versions" value="3" detail="Illustrative versions" />
+                <DemoMetric label="Ready versions" value="2" detail="Example deployment candidates" />
+            </div>
+
+            <DemoPanel
+                title="Registered models"
+                description="Example model metadata, versions and lifecycle states."
+            >
+                <div className="space-y-3">
+                    {DEMO_MODELS.map((model) => (
+                        <div key={model.name} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <p className="text-sm font-semibold text-slate-200">
+                                        {model.name}
+                                    </p>
+
+                                    <p className="mt-1 text-xs text-slate-500">
+                                        {model.framework} · Version {model.version}
+                                    </p>
+                                </div>
+
+                                <DemoStatus value={model.status} />
+                            </div>
+
+                            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                                <div>
+                                    <p className="text-[10px] text-slate-600">Accuracy</p>
+                                    <p className="mt-1 text-sm font-semibold text-white">{model.accuracy}</p>
+                                </div>
+
+                                <div>
+                                    <p className="text-[10px] text-slate-600">Alias</p>
+                                    <p className="mt-1 text-sm font-semibold text-indigo-300">{model.alias}</p>
+                                </div>
+
+                                <div>
+                                    <p className="text-[10px] text-slate-600">Version</p>
+                                    <p className="mt-1 text-sm font-semibold text-white">v{model.version}</p>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Inference preview"
+                description="Example prediction response from a fictional registered model."
+                action={<DemoBadge>Illustrative output</DemoBadge>}
+            >
+                <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="rounded-xl border border-white/[0.06] bg-[#080d16] p-4">
+                        <p className="text-xs font-semibold text-slate-300">
+                            Example input
+                        </p>
+
+                        <pre className="mt-3 overflow-x-auto text-[11px] leading-6 text-indigo-200">
+                            {`{
+  "tenure": 8,
+  "monthly_charges": 74.5,
+  "contract": "Month-to-month",
+  "internet_service": "Fiber optic"
+}`}
+                        </pre>
+                    </div>
+
+                    <div className="rounded-xl border border-emerald-400/15 bg-emerald-400/[0.035] p-4">
+                        <p className="text-xs font-semibold text-emerald-300">
+                            Example prediction
+                        </p>
+
+                        <p className="mt-4 text-3xl font-bold text-white">
+                            0.82
+                        </p>
+
+                        <p className="mt-1 text-xs text-slate-400">
+                            Churn probability · Sample output
+                        </p>
+
+                        <p className="mt-4 inline-flex rounded-md border border-amber-400/20 bg-amber-400/[0.05] px-2 py-1 text-[10px] font-semibold text-amber-300">
+                            Predicted class: Yes
+                        </p>
+                    </div>
+                </div>
+            </DemoPanel>
+        </div>
+    );
+}
+
+
+/* ---------------------------------------------
+   DEPLOYMENTS DEMO
+--------------------------------------------- */
+
+function PreviewDeployments() {
+    return (
+        <div className="space-y-5">
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <DemoMetric label="Total deployments" value="2" detail="Sample deployment records" />
+                <DemoMetric label="Running" value="1" detail="Example active container" />
+                <DemoMetric label="Stopped" value="1" detail="Example stopped container" />
+                <DemoMetric label="Failed" value="0" detail="Sample status records" />
+            </div>
+
+            <DemoPanel
+                title="Deployment catalogue"
+                description="Example serving instances created from registered model versions."
+                action={<DemoUnavailableButton>+ New deployment</DemoUnavailableButton>}
+            >
+                <div className="space-y-4">
+                    {DEMO_DEPLOYMENTS.map((deployment) => (
+                        <div key={deployment.name} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 sm:p-5">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <p className="text-sm font-semibold text-white">
+                                        {deployment.name}
+                                    </p>
+
+                                    <p className="mt-1 text-xs text-slate-500">
+                                        {deployment.model} · Version {deployment.version}
+                                    </p>
+                                </div>
+
+                                <DemoStatus value={deployment.status} />
+                            </div>
+
+                            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                                {[
+                                    ["Environment", deployment.environment],
+                                    ["Resource profile", deployment.profile],
+                                    ["CPU limit", deployment.cpu],
+                                    ["Memory", deployment.memory],
+                                ].map(([label, value]) => (
+                                    <div key={label}>
+                                        <p className="text-[10px] uppercase tracking-wider text-slate-600">
+                                            {label}
+                                        </p>
+
+                                        <p className="mt-1.5 text-xs font-medium text-slate-300">
+                                            {value}
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
+                                <p className="break-all font-mono text-[10px] text-slate-600">
+                                    /preview/{deployment.name}/predict
+                                </p>
+
+                                <span className="text-[10px] text-slate-600">
+                                    Endpoint example — not live
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Runtime observability"
+                description="Illustrative resource utilization for the sample running deployment."
+            >
+                <div className="grid gap-4 sm:grid-cols-3">
+                    {[
+                        ["CPU utilization", "32%", "bg-indigo-400", "32%"],
+                        ["Memory utilization", "412 MB", "bg-violet-400", "80%"],
+                        ["Process count", "14 / 64", "bg-emerald-400", "22%"],
+                    ].map(([label, value, color, width]) => (
+                        <div key={label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+                            <p className="text-xs text-slate-500">{label}</p>
+                            <p className="mt-2 text-xl font-bold text-white">{value}</p>
+
+                            <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                                <div className={`h-full rounded-full ${color}`} style={{ width }} />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </DemoPanel>
+        </div>
+    );
+}
+
+
+/* ---------------------------------------------
+   MONITORING DEMO
+--------------------------------------------- */
+
+function PreviewMonitoring() {
+    return (
+        <div className="space-y-5">
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <DemoMetric label="Drifted features" value="2 / 18" detail="Illustrative PSI analysis" />
+                <DemoMetric label="Drift share" value="11.1%" detail="Example feature drift" />
+                <DemoMetric label="Prediction drift" value="Detected" detail="Sample distribution result" />
+                <DemoMetric label="Current records" value="1,200" detail="Sample evaluation records" />
+            </div>
+
+            <DemoPanel
+                title="Monitoring configuration"
+                description="Example model and analysis configuration."
+                action={<DemoBadge>Sample configuration</DemoBadge>}
+            >
+                <div className="grid gap-4 sm:grid-cols-3">
+                    {[
+                        ["Registered model", "customer-churn-classifier"],
+                        ["Model version", "Version 2"],
+                        ["Monitoring window", "7 days"],
+                    ].map(([label, value]) => (
+                        <div key={label}>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                {label}
+                            </p>
+
+                            <div className="mt-2 rounded-lg border border-white/[0.07] bg-[#080d16] px-3 py-3 text-xs text-slate-300">
+                                {value}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="mt-5 flex justify-end">
+                    <DemoUnavailableButton>Run drift analysis</DemoUnavailableButton>
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Feature-level drift"
+                description="Fictional Population Stability Index (PSI) values for demonstration purposes."
+            >
+                <div className="space-y-5">
+                    {DEMO_FEATURE_DRIFT.map((feature) => (
+                        <div key={feature.name}>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <span className="text-xs font-medium text-slate-300">
+                                    {feature.name}
+                                </span>
+
+                                <div className="flex items-center gap-3">
+                                    <span className="text-xs tabular-nums text-slate-400">
+                                        {feature.psi.toFixed(2)}
+                                    </span>
+
+                                    <DemoStatus value={feature.level} />
+                                </div>
+                            </div>
+
+                            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]">
+                                <div
+                                    className={`h-full rounded-full ${feature.level === "High"
+                                        ? "bg-red-400"
+                                        : feature.level === "Moderate"
+                                            ? "bg-amber-400"
+                                            : "bg-emerald-400"
+                                        }`}
+                                    style={{
+                                        width: `${Math.min(100, feature.psi * 100 / 0.4)}%`,
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </DemoPanel>
+
+
+            <DemoPanel
+                title="Monitoring history"
+                description="Example historical monitoring records."
+            >
+                <div className="overflow-x-auto">
+                    <table className="w-full min-w-[500px] text-left text-xs">
+                        <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                            <tr>
+                                <th className="px-3 py-3">Generated</th>
+                                <th className="px-3 py-3">Drifted features</th>
+                                <th className="px-3 py-3">Drift share</th>
+                                <th className="px-3 py-3">Status</th>
+                            </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-white/[0.06] text-slate-300">
+                            {[
+                                ["02 Dec 2026 · 10:30", "2 / 18", "11.1%", "Drift detected"],
+                                ["01 Dec 2026 · 10:30", "1 / 18", "5.6%", "Stable"],
+                                ["30 Nov 2026 · 10:30", "0 / 18", "0.0%", "Stable"],
+                            ].map((row) => (
+                                <tr key={row[0]}>
+                                    <td className="px-3 py-4">{row[0]}</td>
+                                    <td className="px-3 py-4">{row[1]}</td>
+                                    <td className="px-3 py-4">{row[2]}</td>
+                                    <td className="px-3 py-4">
+                                        <DemoStatus value={row[3]} />
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </DemoPanel>
+        </div>
+    );
+}
+
+
+/* ---------------------------------------------
+   MAIN PREVIEW WORKSPACE
+--------------------------------------------- */
+
+export default function PreviewWorkspace({
+    onExit,
+}: Props) {
+    const [activeView, setActiveView] =
+        useState<WorkspaceView>("overview");
+
+    useLayoutEffect(() => {
+        window.scrollTo(0, 0);
+    }, [activeView]);
+
+    const navigationItems = WORKSPACE_NAV_GROUPS.flatMap(
+        (group) => group.items,
+    );
+
+    return (
+        <main className="min-h-screen bg-[#080b12] text-slate-100">
+
+            {/* DESKTOP SIDEBAR */}
+
+            <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-white/[0.07] bg-[#0a0f18] lg:flex">
+
+                <div className="flex h-20 shrink-0 items-center gap-3 border-b border-white/[0.07] px-6">
+                    <div className="grid size-10 place-items-center rounded-xl border border-indigo-400/20 bg-indigo-500/15 text-lg font-black text-indigo-300">
+                        M
+                    </div>
+
+                    <div>
+                        <h1 className="text-lg font-bold tracking-tight text-white">
+                            Model<span className="text-indigo-400">Ops</span>
+                        </h1>
+
+                        <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.18em] text-slate-600">
+                            ML Lifecycle Platform
+                        </p>
+                    </div>
+                </div>
+
+
+                {/* DEMO NAVIGATION */}
+
+                <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
+                    {WORKSPACE_NAV_GROUPS.map((group, index) => (
+                        <div
+                            key={group.label}
+                            className={index === 0 ? "pb-3" : "border-t border-white/[0.08] py-3"}
+                        >
+                            <div className="space-y-1">
+                                {group.items.map((item) => (
+                                    <button
+                                        type="button"
+                                        key={item.id}
+                                        onClick={() => setActiveView(item.id)}
+                                        aria-current={activeView === item.id ? "page" : undefined}
+                                        className={[
+                                            "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition",
+                                            activeView === item.id
+                                                ? "border border-indigo-400/20 bg-indigo-500/15 text-indigo-200"
+                                                : "border border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-200",
+                                        ].join(" ")}
+                                    >
+                                        <span className={[
+                                            "grid size-7 shrink-0 place-items-center rounded-md text-[9px] font-bold",
+                                            activeView === item.id
+                                                ? "bg-indigo-400/15 text-indigo-300"
+                                                : "bg-white/[0.04] text-slate-500",
+                                        ].join(" ")}>
+                                            {item.code}
+                                        </span>
+
+                                        <span className="font-medium">
+                                            {item.label}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </nav>
+
+
+                {/* SIDEBAR FOOTER */}
+
+                <div className="shrink-0 border-t border-white/[0.07] p-3">
+                    <div className="mb-3 rounded-xl border border-indigo-400/15 bg-indigo-400/[0.045] px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                            <span className="size-2 rounded-full bg-indigo-400" />
+
+                            <span className="text-xs font-semibold text-indigo-300">
+                                Preview mode
+                            </span>
+                        </div>
+
+                        <p className="mt-1 text-[10px] text-slate-500">
+                            Sample information only
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={onExit}
+                        className="w-full rounded-lg border border-white/10 px-3 py-2.5 text-xs font-semibold text-slate-300 transition hover:border-indigo-400/30 hover:bg-indigo-500/[0.06] hover:text-indigo-200"
+                    >
+                        ← Connect local runtime
+                    </button>
+
+                    <div className="mt-3 flex gap-3 px-1">
+                        <a
+                            href="https://github.com/RajeshMondal000"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] text-slate-600 transition hover:text-indigo-300"
+                        >
+                            GitHub ↗
+                        </a>
+
+                        <a
+                            href="https://rajesh-mondal.pages.dev/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] text-slate-600 transition hover:text-indigo-300"
+                        >
+                            Portfolio ↗
+                        </a>
+                    </div>
+
+                    <p className="mt-3 px-1 text-[9px] text-slate-700">
+                        ModelOps · v0.1.0
+                    </p>
+                </div>
+            </aside>
+
+
+            {/* MAIN CONTENT */}
+
+            <div className="min-h-screen lg:ml-64">
+
+                {/* HEADER */}
+
+                <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] px-5 py-5 sm:px-8">
+                    <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-400">
+                            MODELOPS / PREVIEW
+                        </p>
+
+                        <h1 className="mt-1 text-2xl font-bold tracking-tight text-white">
+                            {WORKSPACE_META[activeView].title}
+                        </h1>
+                    </div>
+
+                    <DemoBadge>Demo environment</DemoBadge>
+                </header>
+
+
+                {/* MOBILE NAVIGATION */}
+
+                <nav className="flex gap-2 overflow-x-auto border-b border-white/[0.07] px-5 py-3 lg:hidden">
+                    {navigationItems.map((item) => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setActiveView(item.id)}
+                            className={[
+                                "shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition",
+                                activeView === item.id
+                                    ? "border-indigo-400/20 bg-indigo-500/15 text-indigo-200"
+                                    : "border-white/[0.07] text-slate-400",
+                            ].join(" ")}
+                        >
+                            {item.label}
+                        </button>
+                    ))}
+                </nav>
+
+
+                <div className="space-y-5 px-5 py-5 sm:px-8 sm:py-7">
+
+                    {/* PERSISTENT PREVIEW NOTICE */}
+
+                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-indigo-400/20 bg-indigo-500/[0.055] p-4 sm:flex-row sm:items-center">
+                        <div className="flex items-start gap-3">
+                            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-indigo-400/[0.12] text-sm font-bold text-indigo-300">
+                                i
+                            </span>
+
+                            <div>
+                                <p className="text-sm font-semibold text-indigo-200">
+                                    You are exploring the ModelOps preview
+                                </p>
+
+                                <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-400">
+                                    All datasets, experiment results, model versions,
+                                    deployments and monitoring records shown here are
+                                    fictional sample information. No local backend is
+                                    connected, and actions that modify data are disabled.
+                                </p>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={onExit}
+                            className="shrink-0 rounded-lg border border-indigo-400/20 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-400/10"
+                        >
+                            Connect to use real data
+                        </button>
+                    </div>
+
+
+                    {/* HOW TO USE */}
+
+                    <div className="relative z-30 flex justify-end">
+                        <WorkspaceHowToUse activeView={activeView} />
+                    </div>
+
+
+                    {/* SECTION DETAIL CARD */}
+
+                    <PreviewSectionIntro view={activeView} />
+
+
+                    {/* SECTION CONTENT */}
+
+                    {activeView === "overview" && (
+                        <PreviewOverview onNavigate={setActiveView} />
+                    )}
+
+                    {activeView === "datasets" && (
+                        <PreviewDatasets />
+                    )}
+
+                    {activeView === "lineage" && (
+                        <PreviewLineage />
+                    )}
+
+                    {activeView === "training" && (
+                        <PreviewTraining />
+                    )}
+
+                    {activeView === "registry" && (
+                        <PreviewRegistry />
+                    )}
+
+                    {activeView === "deployments" && (
+                        <PreviewDeployments />
+                    )}
+
+                    {activeView === "monitoring" && (
+                        <PreviewMonitoring />
+                    )}
+
+
+                    {/* FINAL CONNECT CTA */}
+
+                    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/[0.07] bg-[#0d1420] p-5 sm:flex-row sm:items-center sm:p-6">
+                        <div>
+                            <h3 className="text-base font-semibold text-white">
+                                Ready to use your own machine learning data?
+                            </h3>
+
+                            <p className="mt-1 text-xs leading-5 text-slate-500">
+                                Connect your local ModelOps runtime to upload real
+                                datasets, train your own models and deploy them.
+                            </p>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={onExit}
+                            className="shrink-0 rounded-lg bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
+                        >
+                            Connect local runtime
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+        </main>
+    );
+}

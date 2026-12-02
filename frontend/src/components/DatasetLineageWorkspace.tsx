@@ -281,7 +281,7 @@ export default function DatasetLineageWorkspace({
                     eyebrow="DATA PROVENANCE"
                     title="Dataset lineage explorer"
                     description="Trace source datasets through preprocessing, model experiments, model registration and deployment."
-                    imageSrc="/images/modelops-lineage.png"
+                    imageSrc="/images/modelops-lineage.webp"
                     imageAlt="Dataset lineage connecting preprocessing, training, models and deployments"
                 />
 
@@ -315,7 +315,7 @@ export default function DatasetLineageWorkspace({
                 eyebrow="DATA PROVENANCE"
                 title="Dataset lineage explorer"
                 description="Follow the recorded relationships from an uploaded source dataset through preprocessing runs, generated train/test splits, training experiments, registered model versions and serving deployments."
-                imageSrc="/images/modelops-lineage.png"
+                imageSrc="/images/modelops-lineage.webp"
                 imageAlt="Dataset lineage graph showing the machine learning workflow"
             />
             <section className="rounded-2xl border border-white/[0.07] bg-[#0d1420] p-5 sm:p-6">

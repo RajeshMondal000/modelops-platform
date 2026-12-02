@@ -337,7 +337,7 @@ export default function OverviewWorkspace({
                 eyebrow="WELCOME TO MODELOPS"
                 title="Build, manage and deploy machine learning models in one place."
                 description="ModelOps brings the complete machine learning lifecycle into a unified, local-first workspace. Import and analyse datasets, create reusable preprocessing pipelines, train and compare models, manage registered versions, deploy models in isolated containers, and monitor runtime health and data drift — all from one connected environment."
-                imageSrc="/images/modelops-overview.png"
+                imageSrc="/images/modelops-overview.webp"
                 imageAlt="ModelOps complete machine learning lifecycle overview"
             />
 
