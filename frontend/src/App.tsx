@@ -598,7 +598,7 @@ function App() {
         className={
           isRuntimeConnected
             ? "w-full px-5 py-3 sm:px-8 lg:pl-[352px]"
-            : "flex min-h-[100svh] w-full flex-col px-6 py-4 sm:px-10 sm:py-5 lg:px-14"
+            : "flex min-h-[100svh] w-full flex-col px-6 py-2 sm:px-10 sm:py-3 lg:px-14"
         }
       >
 
@@ -641,7 +641,7 @@ function App() {
 
             {isRuntimeConnected && (
               <div className="relative z-30">
-                <WorkspaceHowToUse activeView={activeView} />
+                <WorkspaceHowToUse key={activeView} activeView={activeView} />
               </div>
             )}
 

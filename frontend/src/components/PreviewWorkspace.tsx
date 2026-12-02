@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import WorkspaceSectionCard from "./WorkspaceSectionCard";
 import WorkspaceHowToUse from "./WorkspaceHowToUse";
+import { MobileWorkspaceNavigation } from "./WorkspaceNavigation";
 
 import {
     WORKSPACE_NAV_GROUPS,
@@ -290,6 +291,80 @@ function DemoUnavailableButton({
     );
 }
 
+function PreviewModeNotice({
+    onExit,
+}: {
+    onExit: () => void;
+}) {
+    const [expanded, setExpanded] = useState(true);
+
+    return (
+        <div className="fixed bottom-4 right-4 z-[80] w-[min(340px,calc(100vw-2rem))]">
+
+            {expanded ? (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="overflow-hidden rounded-xl border border-indigo-400/20 bg-[#111925]/95 p-4 shadow-2xl shadow-black/50 backdrop-blur-xl"
+                >
+                    <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-indigo-400/[0.10] text-sm font-bold text-indigo-300">
+                                i
+                            </span>
+
+                            <div>
+                                <p className="text-xs font-semibold text-white">
+                                    Preview mode
+                                </p>
+
+                                <p className="mt-0.5 text-[10px] text-indigo-300">
+                                    Sample information only
+                                </p>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setExpanded(false)}
+                            aria-label="Minimize preview information"
+                            className="grid size-7 shrink-0 place-items-center rounded-md text-slate-500 transition hover:bg-white/[0.06] hover:text-white"
+                        >
+                            ×
+                        </button>
+                    </div>
+
+                    <p className="mt-3 text-[11px] leading-5 text-slate-400">
+                        All displayed datasets, training results,
+                        models, deployments and monitoring records
+                        are fictional examples. No local backend is
+                        connected and no real operations are performed.
+                    </p>
+
+                    <button
+                        type="button"
+                        onClick={onExit}
+                        className="mt-3 w-full rounded-lg border border-indigo-400/20 bg-indigo-500/[0.08] px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/[0.16]"
+                    >
+                        Connect local runtime →
+                    </button>
+                </div>
+            ) : (
+                <button
+                    type="button"
+                    onClick={() => setExpanded(true)}
+                    className="ml-auto flex items-center gap-2 rounded-full border border-indigo-400/25 bg-[#111925]/95 px-4 py-2.5 text-xs font-semibold text-indigo-200 shadow-xl shadow-black/40 backdrop-blur-xl transition hover:bg-indigo-500/15"
+                >
+                    <span className="size-2 rounded-full bg-indigo-400" />
+                    Preview mode
+                    <span className="text-[10px] text-slate-500">
+                        ⓘ
+                    </span>
+                </button>
+            )}
+        </div>
+    );
+}
 
 /* ---------------------------------------------
    PREVIEW INTRODUCTION
@@ -306,7 +381,7 @@ function PreviewSectionIntro({
             title: "Dataset workspace",
             description:
                 "Upload CSV datasets, inspect records, analyse column statistics and data quality, prepare training and test data, and reuse saved preprocessing pipelines.",
-            imageSrc: "/images/modelops-datasets.png",
+            imageSrc: "/images/modelops-datasets.webp",
             imageAlt: "Dataset ingestion and data analysis",
         },
         lineage: {
@@ -314,7 +389,7 @@ function PreviewSectionIntro({
             title: "Dataset lineage explorer",
             description:
                 "Trace a source dataset through preprocessing, training experiments, model registration and deployment. Understand how each stage contributes to a production model.",
-            imageSrc: "/images/modelops-lineage.png",
+            imageSrc: "/images/modelops-lineage.webp",
             imageAlt: "Machine learning dataset lineage",
         },
         training: {
@@ -322,7 +397,7 @@ function PreviewSectionIntro({
             title: "Training workspace",
             description:
                 "Configure classification and regression experiments, compare candidate algorithms, evaluate model performance and track training results through MLflow.",
-            imageSrc: "/images/modelops-training.png",
+            imageSrc: "/images/modelops-training.webp",
             imageAlt: "Machine learning training and experiment evaluation",
         },
         registry: {
@@ -330,7 +405,7 @@ function PreviewSectionIntro({
             title: "Model registry and inference",
             description:
                 "Register completed experiments, manage model versions and aliases, inspect model metadata and explore how registered models are used for inference.",
-            imageSrc: "/images/modelops-registry.png",
+            imageSrc: "/images/modelops-registry.webp",
             imageAlt: "Machine learning model registry",
         },
         deployments: {
@@ -338,7 +413,7 @@ function PreviewSectionIntro({
             title: "Deployment management",
             description:
                 "Explore model deployment configurations, isolated serving containers, resource profiles, endpoint health, runtime metrics and prediction testing.",
-            imageSrc: "/images/modelops-deployments.png",
+            imageSrc: "/images/modelops-deployments.webp",
             imageAlt: "Containerized model deployment",
         },
         monitoring: {
@@ -346,7 +421,7 @@ function PreviewSectionIntro({
             title: "Monitoring dashboard",
             description:
                 "Inspect model monitoring reports, feature distribution changes, prediction drift, reference baselines and inference telemetry.",
-            imageSrc: "/images/modelops-monitoring.png",
+            imageSrc: "/images/modelops-monitoring.webp",
             imageAlt: "Model observability and drift monitoring",
         },
     };
@@ -358,7 +433,7 @@ function PreviewSectionIntro({
                 eyebrow="WELCOME TO MODELOPS · PREVIEW"
                 title="Build, manage and deploy machine learning models in one place."
                 description="Explore the complete ModelOps experience using illustrative sample data. Discover dataset management, preprocessing, experiment tracking, model registration, containerized deployment and model monitoring — all without connecting a local backend."
-                imageSrc="/images/modelops-overview.png"
+                imageSrc="/images/modelops-overview.webp"
                 imageAlt="ModelOps machine learning lifecycle overview"
             />
         );
@@ -1179,16 +1254,14 @@ export default function PreviewWorkspace({
         window.scrollTo(0, 0);
     }, [activeView]);
 
-    const navigationItems = WORKSPACE_NAV_GROUPS.flatMap(
-        (group) => group.items,
-    );
-
     return (
-        <main className="min-h-screen bg-[#080b12] text-slate-100">
+        <main className="min-h-screen min-h-[100svh] bg-[#080b12] text-slate-100">
 
-            {/* DESKTOP SIDEBAR */}
+            {/* DESKTOP SIDEBAR — MATCHES REAL WORKSPACE */}
 
-            <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-white/[0.07] bg-[#0a0f18] lg:flex">
+            <aside className="fixed inset-y-0 left-0 z-40 hidden w-74 flex-col border-r border-white/[0.07] bg-[#0a0f18] lg:flex">
+
+                {/* BRAND */}
 
                 <div className="flex h-20 shrink-0 items-center gap-3 border-b border-white/[0.07] px-6">
                     <div className="grid size-10 place-items-center rounded-xl border border-indigo-400/20 bg-indigo-500/15 text-lg font-black text-indigo-300">
@@ -1207,13 +1280,20 @@ export default function PreviewWorkspace({
                 </div>
 
 
-                {/* DEMO NAVIGATION */}
+                {/* NAVIGATION */}
 
-                <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
+                <nav
+                    aria-label="Main navigation"
+                    className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
+                >
                     {WORKSPACE_NAV_GROUPS.map((group, index) => (
                         <div
                             key={group.label}
-                            className={index === 0 ? "pb-3" : "border-t border-white/[0.08] py-3"}
+                            className={[
+                                index === 0
+                                    ? "pb-3"
+                                    : "border-t border-white/[0.08] py-3",
+                            ].join(" ")}
                         >
                             <div className="space-y-1">
                                 {group.items.map((item) => (
@@ -1221,7 +1301,11 @@ export default function PreviewWorkspace({
                                         type="button"
                                         key={item.id}
                                         onClick={() => setActiveView(item.id)}
-                                        aria-current={activeView === item.id ? "page" : undefined}
+                                        aria-current={
+                                            activeView === item.id
+                                                ? "page"
+                                                : undefined
+                                        }
                                         className={[
                                             "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition",
                                             activeView === item.id
@@ -1229,12 +1313,14 @@ export default function PreviewWorkspace({
                                                 : "border border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-200",
                                         ].join(" ")}
                                     >
-                                        <span className={[
-                                            "grid size-7 shrink-0 place-items-center rounded-md text-[9px] font-bold",
-                                            activeView === item.id
-                                                ? "bg-indigo-400/15 text-indigo-300"
-                                                : "bg-white/[0.04] text-slate-500",
-                                        ].join(" ")}>
+                                        <span
+                                            className={[
+                                                "grid size-7 shrink-0 place-items-center rounded-md text-[9px] font-bold tracking-wide",
+                                                activeView === item.id
+                                                    ? "bg-indigo-400/15 text-indigo-300"
+                                                    : "bg-white/[0.04] text-slate-500",
+                                            ].join(" ")}
+                                        >
                                             {item.code}
                                         </span>
 
@@ -1249,9 +1335,10 @@ export default function PreviewWorkspace({
                 </nav>
 
 
-                {/* SIDEBAR FOOTER */}
+                {/* PREVIEW SIDEBAR FOOTER */}
 
                 <div className="shrink-0 border-t border-white/[0.07] p-3">
+
                     <div className="mb-3 rounded-xl border border-indigo-400/15 bg-indigo-400/[0.045] px-3 py-2.5">
                         <div className="flex items-center gap-2">
                             <span className="size-2 rounded-full bg-indigo-400" />
@@ -1266,6 +1353,7 @@ export default function PreviewWorkspace({
                         </p>
                     </div>
 
+
                     <button
                         type="button"
                         onClick={onExit}
@@ -1274,43 +1362,63 @@ export default function PreviewWorkspace({
                         ← Connect local runtime
                     </button>
 
-                    <div className="mt-3 flex gap-3 px-1">
-                        <a
-                            href="https://github.com/RajeshMondal000"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[10px] text-slate-600 transition hover:text-indigo-300"
-                        >
-                            GitHub ↗
-                        </a>
 
-                        <a
-                            href="https://rajesh-mondal.pages.dev/"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[10px] text-slate-600 transition hover:text-indigo-300"
-                        >
-                            Portfolio ↗
-                        </a>
+                    <div className="mt-3 border-t border-white/[0.05] pt-3">
+                        <p className="mb-2 px-1 text-[9px] font-bold uppercase tracking-[0.16em] text-slate-600">
+                            Connect
+                        </p>
+
+                        <div className="flex flex-wrap gap-x-3 gap-y-1.5 px-1">
+                            <a
+                                href="https://github.com/RajeshMondal000"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] font-medium text-slate-500 transition hover:text-indigo-300"
+                            >
+                                GitHub ↗
+                            </a>
+
+                            <a
+                                href="https://www.linkedin.com/in/rajesh-mondal000/"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] font-medium text-slate-500 transition hover:text-indigo-300"
+                            >
+                                LinkedIn ↗
+                            </a>
+
+                            <a
+                                href="https://rajesh-mondal.pages.dev/"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] font-medium text-slate-500 transition hover:text-indigo-300"
+                            >
+                                Portfolio ↗
+                            </a>
+                        </div>
                     </div>
+
 
                     <p className="mt-3 px-1 text-[9px] text-slate-700">
                         ModelOps · v0.1.0
                     </p>
                 </div>
+
             </aside>
 
 
-            {/* MAIN CONTENT */}
+            {/* MAIN APPLICATION CONTAINER
+                Uses the same spacing as App.tsx */}
 
-            <div className="min-h-screen lg:ml-64">
+            <div className="w-full px-5 py-3 sm:px-8 lg:pl-[352px]">
 
-                {/* HEADER */}
+                {/* HEADER — HOW TO USE AT TOP RIGHT */}
 
-                <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] px-5 py-5 sm:px-8">
-                    <div>
+                <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] pb-5">
+
+                    <div className="min-w-0">
                         <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-400">
-                            MODELOPS / PREVIEW
+                            MODELOPS / WORKSPACE
                         </p>
 
                         <h1 className="mt-1 text-2xl font-bold tracking-tight text-white">
@@ -1318,71 +1426,24 @@ export default function PreviewWorkspace({
                         </h1>
                     </div>
 
-                    <DemoBadge>Demo environment</DemoBadge>
+                    <div className="relative z-30">
+                        <WorkspaceHowToUse key={activeView} activeView={activeView} />
+                    </div>
+
                 </header>
 
 
-                {/* MOBILE NAVIGATION */}
+                {/* MOBILE NAVIGATION — SHARED WITH REAL WEBSITE */}
 
-                <nav className="flex gap-2 overflow-x-auto border-b border-white/[0.07] px-5 py-3 lg:hidden">
-                    {navigationItems.map((item) => (
-                        <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => setActiveView(item.id)}
-                            className={[
-                                "shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition",
-                                activeView === item.id
-                                    ? "border-indigo-400/20 bg-indigo-500/15 text-indigo-200"
-                                    : "border-white/[0.07] text-slate-400",
-                            ].join(" ")}
-                        >
-                            {item.label}
-                        </button>
-                    ))}
-                </nav>
+                <MobileWorkspaceNavigation
+                    activeView={activeView}
+                    onNavigate={setActiveView}
+                />
 
 
-                <div className="space-y-5 px-5 py-5 sm:px-8 sm:py-7">
+                {/* WORKSPACE CONTENT */}
 
-                    {/* PERSISTENT PREVIEW NOTICE */}
-
-                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-indigo-400/20 bg-indigo-500/[0.055] p-4 sm:flex-row sm:items-center">
-                        <div className="flex items-start gap-3">
-                            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-indigo-400/[0.12] text-sm font-bold text-indigo-300">
-                                i
-                            </span>
-
-                            <div>
-                                <p className="text-sm font-semibold text-indigo-200">
-                                    You are exploring the ModelOps preview
-                                </p>
-
-                                <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-400">
-                                    All datasets, experiment results, model versions,
-                                    deployments and monitoring records shown here are
-                                    fictional sample information. No local backend is
-                                    connected, and actions that modify data are disabled.
-                                </p>
-                            </div>
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={onExit}
-                            className="shrink-0 rounded-lg border border-indigo-400/20 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-400/10"
-                        >
-                            Connect to use real data
-                        </button>
-                    </div>
-
-
-                    {/* HOW TO USE */}
-
-                    <div className="relative z-30 flex justify-end">
-                        <WorkspaceHowToUse activeView={activeView} />
-                    </div>
-
+                <section className="space-y-8">
 
                     {/* SECTION DETAIL CARD */}
 
@@ -1392,7 +1453,9 @@ export default function PreviewWorkspace({
                     {/* SECTION CONTENT */}
 
                     {activeView === "overview" && (
-                        <PreviewOverview onNavigate={setActiveView} />
+                        <PreviewOverview
+                            onNavigate={setActiveView}
+                        />
                     )}
 
                     {activeView === "datasets" && (
@@ -1419,32 +1482,22 @@ export default function PreviewWorkspace({
                         <PreviewMonitoring />
                     )}
 
+                </section>
 
-                    {/* FINAL CONNECT CTA */}
 
-                    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/[0.07] bg-[#0d1420] p-5 sm:flex-row sm:items-center sm:p-6">
-                        <div>
-                            <h3 className="text-base font-semibold text-white">
-                                Ready to use your own machine learning data?
-                            </h3>
+                {/* FOOTER — MATCHES REAL WORKSPACE */}
 
-                            <p className="mt-1 text-xs leading-5 text-slate-500">
-                                Connect your local ModelOps runtime to upload real
-                                datasets, train your own models and deploy them.
-                            </p>
-                        </div>
+                <footer className="mt-16 border-t border-white/10 pt-6 text-xs text-slate-600">
+                    ModelOps · Open-source MLOps Platform · v0.1.0 · Preview
+                </footer>
 
-                        <button
-                            type="button"
-                            onClick={onExit}
-                            className="shrink-0 rounded-lg bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
-                        >
-                            Connect local runtime
-                        </button>
-                    </div>
-
-                </div>
             </div>
+
+
+            {/* FLOATING PREVIEW INFORMATION */}
+
+            <PreviewModeNotice onExit={onExit} />
+
         </main>
     );
 }

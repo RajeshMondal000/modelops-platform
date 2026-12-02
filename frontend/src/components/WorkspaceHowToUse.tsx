@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { WorkspaceView } from "./workspaceNavgroupMeta";
 
@@ -94,10 +94,6 @@ export default function WorkspaceHowToUse({
     const [open, setOpen] = useState(false);
 
     const guide = GUIDES[activeView];
-
-    useEffect(() => {
-        setOpen(false);
-    }, [activeView]);
 
     return (
         <div className="relative flex justify-end">
