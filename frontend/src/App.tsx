@@ -999,6 +999,8 @@ function App() {
                   eyebrow="DATA MANAGEMENT"
                   title="Dataset workspace"
                   description="Upload CSV datasets, inspect records, analyse column statistics and data quality, prepare training and test data, and reuse saved preprocessing pipelines."
+                  imageSrc="/images/modelops-datasets.png"
+                  imageAlt="Dataset ingestion, CSV analysis and data preparation"
                 />
 
                 {/* SUMMARY CARDS */}

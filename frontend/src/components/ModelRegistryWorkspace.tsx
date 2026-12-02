@@ -916,6 +916,8 @@ export default function ModelRegistryWorkspace() {
                 eyebrow="MODEL LIFECYCLE"
                 title="Model registry and inference"
                 description="Register completed training experiments, manage model versions and aliases, control version lifecycle operations, and generate predictions using registered models."
+                imageSrc="/images/modelops-registry.png"
+                imageAlt="Registered machine learning models and version management"
             />
 
 

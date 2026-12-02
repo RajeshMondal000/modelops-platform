@@ -899,6 +899,8 @@ export default function TrainingWorkspace() {
                 eyebrow="MODEL DEVELOPMENT"
                 title="Training workspace"
                 description="Configure classification and regression experiments, select candidate algorithms, run cross-validation, compare evaluation metrics and track experiment results through MLflow."
+                imageSrc="/images/modelops-training.png"
+                imageAlt="Machine learning model training and experiment comparison"
             />
 
 

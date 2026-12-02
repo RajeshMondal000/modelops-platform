@@ -933,6 +933,8 @@ function MonitoringWorkspace() {
                 eyebrow="MODEL OBSERVABILITY"
                 title="Monitoring dashboard"
                 description="Track feature distribution changes, analyse prediction drift, configure reference baselines, inspect inference telemetry and review historical monitoring reports for registered models."
+                imageSrc="/images/modelops-monitoring.png"
+                imageAlt="Model monitoring, data drift and performance analytics"
             />
 
 
