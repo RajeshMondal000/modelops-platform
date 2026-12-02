@@ -690,16 +690,6 @@ export default function DeploymentsWorkspace() {
                 eyebrow="MODEL SERVING"
                 title="Deployment management"
                 description="Create model deployments, manage their runtime lifecycle, configure resource profiles, inspect endpoint health, view container metrics and logs, and test model predictions."
-                action={
-                    <button
-                        type="button"
-                        onClick={handleRefresh}
-                        disabled={refreshing || loading}
-                        className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                    >
-                        {refreshing ? "Refreshing..." : "Refresh"}
-                    </button>
-                }
             />
 
 
@@ -1050,9 +1040,20 @@ export default function DeploymentsWorkspace() {
 
                     </div>
 
-                    <p className="text-xs text-slate-500">
-                        {activeCount} active or transitioning
-                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <p className="text-xs text-slate-500">
+                            {activeCount} active or transitioning
+                        </p>
+
+                        <button
+                            type="button"
+                            onClick={handleRefresh}
+                            disabled={refreshing || loading}
+                            className="rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                        >
+                            {refreshing ? "Refreshing..." : "Refresh"}
+                        </button>
+                    </div>
 
                 </div>
 

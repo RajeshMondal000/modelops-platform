@@ -933,16 +933,6 @@ function MonitoringWorkspace() {
                 eyebrow="MODEL OBSERVABILITY"
                 title="Monitoring dashboard"
                 description="Track feature distribution changes, analyse prediction drift, configure reference baselines, inspect inference telemetry and review historical monitoring reports for registered models."
-                action={
-                    <button
-                        type="button"
-                        onClick={handleRefresh}
-                        disabled={refreshing || loadingModels}
-                        className="rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                    >
-                        {refreshing ? "Refreshing..." : "Refresh"}
-                    </button>
-                }
             />
 
 
@@ -984,15 +974,26 @@ function MonitoringWorkspace() {
 
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-6">
 
-                <div className="mb-5">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
 
-                    <h3 className="text-lg font-semibold">
-                        Monitoring Configuration
-                    </h3>
+                    <div>
+                        <h3 className="text-lg font-semibold">
+                            Monitoring Configuration
+                        </h3>
 
-                    <p className="mt-1 text-sm text-slate-500">
-                        Choose a registered model version and monitoring window.
-                    </p>
+                        <p className="mt-1 text-sm text-slate-500">
+                            Choose a registered model version and monitoring window.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={handleRefresh}
+                        disabled={refreshing || loadingModels}
+                        className="rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                    >
+                        {refreshing ? "Refreshing..." : "Refresh"}
+                    </button>
 
                 </div>
 

@@ -42,6 +42,7 @@ import WorkspaceNavigation, {
 } from "./components/WorkspaceNavigation";
 
 import WorkspaceSectionCard from "./components/WorkspaceSectionCard";
+import WorkspaceHowToUse from "./components/WorkspaceHowToUse";
 
 import {
   WORKSPACE_META,
@@ -571,7 +572,7 @@ function App() {
       <div
         className={
           isRuntimeConnected
-            ? "w-full px-5 py-6 sm:px-8 lg:pl-80"
+            ? "w-full px-5 py-3 sm:px-8 lg:pl-[352px]"
             : "flex min-h-[100svh] w-full flex-col px-6 py-4 sm:px-10 sm:py-5 lg:px-14"
         }
       >
@@ -581,7 +582,7 @@ function App() {
           className={[
             "flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07]",
             isRuntimeConnected
-              ? "pb-5"
+              ? "mb-6 pb-5"
               : "shrink-0 py-3.5 sm:py-4",
           ].join(" ")}
         >
@@ -610,8 +611,14 @@ function App() {
             )}
           </div>
 
-          {/* CONNECTION STATUS AND ERROR */}
+          {/* HEADER RIGHT: HOW TO USE (CONNECTED) OR CONNECTION STATUS (UNCONNECTED) */}
           <div className="flex min-w-0 flex-col items-end gap-1 text-right">
+
+            {isRuntimeConnected && (
+              <div className="relative z-30">
+                <WorkspaceHowToUse activeView={activeView} />
+              </div>
+            )}
 
             {!(status === "connected" && runtime) && (
               <div className="flex items-center">
@@ -954,7 +961,6 @@ function App() {
           </section>
         )}
 
-
         {/* CONNECTED WORKSPACE */}
 
         {isRuntimeConnected && (
@@ -993,11 +999,6 @@ function App() {
                   eyebrow="DATA MANAGEMENT"
                   title="Dataset workspace"
                   description="Upload CSV datasets, inspect records, analyse column statistics and data quality, prepare training and test data, and reuse saved preprocessing pipelines."
-                  action={
-                    <span className="rounded-lg border border-indigo-400/20 bg-indigo-400/[0.05] px-3 py-2 text-xs font-semibold text-indigo-200">
-                      CSV · Local storage
-                    </span>
-                  }
                 />
 
                 {/* SUMMARY CARDS */}

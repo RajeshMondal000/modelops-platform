@@ -333,28 +333,10 @@ export default function OverviewWorkspace({
         <div className="space-y-7">
             {/* Introduction */}
             <WorkspaceSectionCard
-                eyebrow="PLATFORM OVERVIEW"
-                title="From raw data to production models."
-                description="Prepare datasets, run experiments, compare models, manage registered versions, deploy serving containers and monitor model behaviour from one connected workspace."
-                action={
-                    <div className="flex flex-wrap gap-2">
-                        <button
-                            type="button"
-                            onClick={() => onNavigate("datasets")}
-                            className="rounded-lg bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
-                        >
-                            Open datasets
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => onNavigate("lineage")}
-                            className="rounded-lg border border-white/10 bg-white/[0.03] px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.07]"
-                        >
-                            Explore lineage
-                        </button>
-                    </div>
-                }
+                variant="featured"
+                eyebrow="WELCOME TO MODELOPS"
+                title="Build, manage and deploy machine learning models in one place."
+                description="ModelOps brings the complete machine learning lifecycle into a unified, local-first workspace. Import and analyse datasets, create reusable preprocessing pipelines, train and compare models, manage registered versions, deploy models in isolated containers, and monitor runtime health and data drift — all from one connected environment."
             />
 
             {/* Partial data warning */}
@@ -425,19 +407,29 @@ export default function OverviewWorkspace({
             <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
                 {/* Guided workflow */}
                 <section className="rounded-2xl border border-white/[0.07] bg-[#0d1420] p-5 sm:p-6">
-                    <div className="mb-5">
-                        <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-300">
-                            Getting started
-                        </p>
+                    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                            <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-300">
+                                GETTING STARTED
+                            </p>
 
-                        <h3 className="mt-2 text-lg font-semibold text-white">
-                            Your ML workflow
-                        </h3>
+                            <h3 className="mt-2 text-xl font-semibold text-white">
+                                Your ML workflow
+                            </h3>
 
-                        <p className="mt-1 text-sm text-slate-500">
-                            Move through the lifecycle from data ingestion
-                            to production.
-                        </p>
+                            <p className="mt-1 text-sm text-slate-500">
+                                Move through the lifecycle from data ingestion
+                                to production.
+                            </p>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => onNavigate("lineage")}
+                            className="rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-indigo-400/30 hover:bg-indigo-500/[0.06] hover:text-indigo-200"
+                        >
+                            Explore dataset lineage
+                        </button>
                     </div>
 
                     <div className="space-y-3">

@@ -899,16 +899,6 @@ export default function TrainingWorkspace() {
                 eyebrow="MODEL DEVELOPMENT"
                 title="Training workspace"
                 description="Configure classification and regression experiments, select candidate algorithms, run cross-validation, compare evaluation metrics and track experiment results through MLflow."
-                action={
-                    <a
-                        href="http://localhost:5000"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex rounded-lg border border-white/10 px-4 py-2.5 text-xs font-semibold text-indigo-300 transition hover:bg-white/5"
-                    >
-                        Open MLflow ↗
-                    </a>
-                }
             />
 
 
@@ -1358,16 +1348,28 @@ export default function TrainingWorkspace() {
                     </div>
 
 
-                    <button
-                        onClick={() => {
-                            setLoadingHistory(true);
-                            void refreshTrainingRuns();
-                        }}
-                        disabled={loadingHistory}
-                        className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
-                    >
-                        {loadingHistory ? "Refreshing..." : "Refresh"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <a
+                            href="http://localhost:5000"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-lg border border-indigo-400/20 px-3 py-2 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/[0.06]"
+                        >
+                            Open MLflow ↗
+                        </a>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setLoadingHistory(true);
+                                void refreshTrainingRuns();
+                            }}
+                            disabled={loadingHistory}
+                            className="rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+                        >
+                            {loadingHistory ? "Refreshing..." : "Refresh"}
+                        </button>
+                    </div>
 
                 </div>
 

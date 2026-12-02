@@ -27,21 +27,20 @@ interface NavigationProps {
     hasSavedSession: boolean;
     onDisconnect: () => Promise<void>;
 }
-
-const LINKEDIN_URL = ""; // Enter your exact LinkedIn profile URL.
-
 const SOCIAL_LINKS = [
     {
         label: "GitHub",
         href: "https://github.com/RajeshMondal000",
     },
     {
+        label: "LinkedIn",
+        href: "https://www.linkedin.com/in/rajesh-mondal000/",
+    },
+    {
         label: "Portfolio",
         href: "https://rajesh-mondal.pages.dev/",
     },
-    ...(LINKEDIN_URL
-        ? [{ label: "LinkedIn", href: LINKEDIN_URL }]
-        : []),
+
 ];
 
 function NavigationButton({
@@ -155,9 +154,9 @@ function RuntimeConnectionControl({
 
                     {/* RUNTIME INFORMATION */}
 
-                    <div className="space-y-3 p-4">
+                    <div className="space-y-3 p-3">
 
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-2 gap-2">
                             <div>
                                 <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
                                     Service
@@ -202,7 +201,7 @@ function RuntimeConnectionControl({
 
                         {/* RUNTIME ID */}
 
-                        <div className="rounded-lg border border-white/[0.06] bg-black/20 p-3">
+                        <div className="rounded-lg border border-white/[0.06] bg-black/20 p-2">
                             <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
                                 Runtime ID
                             </p>
@@ -249,8 +248,7 @@ function RuntimeConnectionControl({
 
                             <p className="mt-3 text-[10px] leading-4 text-slate-600">
                                 Authentication credentials are managed
-                                by the browser and are never displayed
-                                in this panel.
+                                by the browser.
                             </p>
                         </div>
 
@@ -323,7 +321,7 @@ export default function WorkspaceNavigation({
     onDisconnect,
 }: NavigationProps) {
     return (
-        <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-white/[0.07] bg-[#0a0f18] lg:flex">
+        <aside className="fixed inset-y-0 left-0 z-40 hidden w-74 flex-col border-r border-white/[0.07] bg-[#0a0f18] lg:flex">
 
             {/* BRAND */}
 
@@ -348,15 +346,18 @@ export default function WorkspaceNavigation({
 
             <nav
                 aria-label="Main navigation"
-                className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-5"
+                className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
             >
-                {WORKSPACE_NAV_GROUPS.map((group) => (
-                    <div key={group.label}>
-                        <p className="mb-2 px-3 text-[9px] font-bold tracking-[0.18em] text-slate-600">
-                            {group.label}
-                        </p>
-
-                        <div className="space-y-0.5">
+                {WORKSPACE_NAV_GROUPS.map((group, index) => (
+                    <div
+                        key={group.label}
+                        className={[
+                            index === 0
+                                ? "pb-3"
+                                : "border-t border-white/[0.08] py-3",
+                        ].join(" ")}
+                    >
+                        <div className="space-y-1">
                             {group.items.map((item) => (
                                 <NavigationButton
                                     key={item.id}
