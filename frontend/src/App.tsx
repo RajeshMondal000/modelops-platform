@@ -35,6 +35,7 @@ import {
 
 import OverviewWorkspace from "./components/OverviewWorkspace";
 import DatasetLineageWorkspace from "./components/DatasetLineageWorkspace";
+import BrandLogo from "./components/BrandLogo";
 
 import WorkspaceNavigation, {
   MobileWorkspaceNavigation,
@@ -608,7 +609,7 @@ function App() {
             "flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07]",
             isRuntimeConnected
               ? "mb-6 pb-5"
-              : "shrink-0 py-3.5 sm:py-4",
+              : "shrink-0 py-1 sm:py-1.5",
           ].join(" ")}
         >
           {/* BRAND / PAGE TITLE */}
@@ -624,15 +625,7 @@ function App() {
                 </h1>
               </>
             ) : (
-              <>
-                <h1 className="text-2xl font-bold leading-none tracking-tight text-white">
-                  Model<span className="text-indigo-400">Ops</span>
-                </h1>
-
-                <p className="mt-1.5 text-sm text-slate-500">
-                  Machine Learning Lifecycle Platform
-                </p>
-              </>
+              <BrandLogo size="page" />
             )}
           </div>
 
@@ -698,7 +691,7 @@ function App() {
 
         {/* TWO-COLUMN RUNTIME CONNECTION PAGE (60% / 40% FULL-WIDTH SPLIT) */}
         {!isRuntimeConnected && (
-          <section className="grid w-full flex-1 items-center gap-6 py-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-0 lg:py-6">
+          <section className="grid w-full flex-1 items-center gap-6 py-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-0 lg:py-4">
 
             {/* LEFT SIDE (60%) — INTRODUCTION AND INSTRUCTIONS */}
             <div className="w-full lg:pr-8">

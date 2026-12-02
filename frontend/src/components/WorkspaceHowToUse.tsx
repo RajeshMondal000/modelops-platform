@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { WorkspaceView } from "./workspaceNavgroupMeta";
 
@@ -93,10 +93,41 @@ export default function WorkspaceHowToUse({
 }) {
     const [open, setOpen] = useState(false);
 
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+
+        function handleOutsideClick(event: PointerEvent) {
+            const target = event.target;
+
+            if (
+                target instanceof Node &&
+                !containerRef.current?.contains(target)
+            ) {
+                setOpen(false);
+            }
+        }
+
+        function handleEscape(event: KeyboardEvent) {
+            if (event.key === "Escape") {
+                setOpen(false);
+            }
+        }
+
+        document.addEventListener("pointerdown", handleOutsideClick);
+        document.addEventListener("keydown", handleEscape);
+
+        return () => {
+            document.removeEventListener("pointerdown", handleOutsideClick);
+            document.removeEventListener("keydown", handleEscape);
+        };
+    }, [open]);
+
     const guide = GUIDES[activeView];
 
     return (
-        <div className="relative flex justify-end">
+        <div ref={containerRef} className="relative flex justify-end">
 
             <button
                 type="button"

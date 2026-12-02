@@ -1,8 +1,9 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import WorkspaceSectionCard from "./WorkspaceSectionCard";
 import WorkspaceHowToUse from "./WorkspaceHowToUse";
 import { MobileWorkspaceNavigation } from "./WorkspaceNavigation";
+import BrandLogo from "./BrandLogo";
 
 import {
     WORKSPACE_NAV_GROUPS,
@@ -298,8 +299,42 @@ function PreviewModeNotice({
 }) {
     const [expanded, setExpanded] = useState(true);
 
+    const noticeRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!expanded) return;
+
+        function handleOutsideClick(event: PointerEvent) {
+            const target = event.target;
+
+            if (
+                target instanceof Node &&
+                !noticeRef.current?.contains(target)
+            ) {
+                setExpanded(false);
+            }
+        }
+
+        function handleEscape(event: KeyboardEvent) {
+            if (event.key === "Escape") {
+                setExpanded(false);
+            }
+        }
+
+        document.addEventListener("pointerdown", handleOutsideClick);
+        document.addEventListener("keydown", handleEscape);
+
+        return () => {
+            document.removeEventListener("pointerdown", handleOutsideClick);
+            document.removeEventListener("keydown", handleEscape);
+        };
+    }, [expanded]);
+
     return (
-        <div className="fixed bottom-4 right-4 z-[80] w-[min(340px,calc(100vw-2rem))]">
+        <div
+            ref={noticeRef}
+            className="fixed bottom-4 right-4 z-[80] w-[min(340px,calc(100vw-2rem))]"
+        >
 
             {expanded ? (
                 <div
@@ -1263,20 +1298,8 @@ export default function PreviewWorkspace({
 
                 {/* BRAND */}
 
-                <div className="flex h-20 shrink-0 items-center gap-3 border-b border-white/[0.07] px-6">
-                    <div className="grid size-10 place-items-center rounded-xl border border-indigo-400/20 bg-indigo-500/15 text-lg font-black text-indigo-300">
-                        M
-                    </div>
-
-                    <div>
-                        <h1 className="text-lg font-bold tracking-tight text-white">
-                            Model<span className="text-indigo-400">Ops</span>
-                        </h1>
-
-                        <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.18em] text-slate-600">
-                            ML Lifecycle Platform
-                        </p>
-                    </div>
+                <div className="flex h-20 shrink-0 items-center border-b border-white/[0.07] px-6">
+                    <BrandLogo size="sidebar" />
                 </div>
 
 

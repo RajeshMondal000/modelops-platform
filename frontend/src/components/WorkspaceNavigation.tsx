@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
     WORKSPACE_NAV_GROUPS,
@@ -7,7 +7,7 @@ import {
 } from "./workspaceNavgroupMeta";
 
 import type { RuntimeInfo } from "../services/runtime/client";
-
+import BrandLogo from "./BrandLogo";
 export type {
     WorkspaceNavItem,
     WorkspaceView,
@@ -99,8 +99,39 @@ function RuntimeConnectionControl({
 }: RuntimeConnectionProps) {
     const [open, setOpen] = useState(false);
 
+    const controlRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+
+        function handleOutsideClick(event: PointerEvent) {
+            const target = event.target;
+
+            if (
+                target instanceof Node &&
+                !controlRef.current?.contains(target)
+            ) {
+                setOpen(false);
+            }
+        }
+
+        function handleEscape(event: KeyboardEvent) {
+            if (event.key === "Escape") {
+                setOpen(false);
+            }
+        }
+
+        document.addEventListener("pointerdown", handleOutsideClick);
+        document.addEventListener("keydown", handleEscape);
+
+        return () => {
+            document.removeEventListener("pointerdown", handleOutsideClick);
+            document.removeEventListener("keydown", handleEscape);
+        };
+    }, [open]);
+
     return (
-        <div className="relative w-full">
+        <div ref={controlRef} className="relative w-full">
 
             {/* DETAILS POPOVER */}
 
@@ -325,20 +356,8 @@ export default function WorkspaceNavigation({
 
             {/* BRAND */}
 
-            <div className="flex h-20 shrink-0 items-center gap-3 border-b border-white/[0.07] px-6">
-                <div className="grid size-10 place-items-center rounded-xl border border-indigo-400/20 bg-indigo-500/15 text-lg font-black text-indigo-300">
-                    M
-                </div>
-
-                <div>
-                    <h1 className="text-lg font-bold tracking-tight text-white">
-                        Model<span className="text-indigo-400">Ops</span>
-                    </h1>
-
-                    <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.18em] text-slate-600">
-                        ML Lifecycle Platform
-                    </p>
-                </div>
+            <div className="flex h-20 shrink-0 items-center border-b border-white/[0.07] px-6">
+                <BrandLogo size="sidebar" />
             </div>
 
 
