@@ -961,10 +961,10 @@ function App() {
             {/* RIGHT SIDE (40%) — CONNECTION FORM (WITH LEFT VERTICAL DIVIDER LINE) */}
             <div className="w-full lg:border-l lg:border-white/[0.08] lg:pl-8">
 
-              <div className="rounded-2xl border border-white/[0.09] bg-[#0d121c] p-6 shadow-2xl shadow-black/20 sm:p-7">
+              <div className="rounded-2xl border border-white/[0.09] bg-[#0d121c] p-6 shadow-2xl shadow-black/20 sm:p-5">
 
                 {/* CARD HEADER */}
-                <div className="mb-5">
+                <div className="mb-3">
 
                   <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-400">
                     RUNTIME AUTHENTICATION
@@ -1061,12 +1061,22 @@ function App() {
 
                 {/* PREVIEW WEBSITE */}
 
-                <div className="mt-5 border-t border-white/[0.07] pt-5">
+                <div className="mt-3 border-t border-white/[0.07] ">
 
                   <div className="mb-3">
-                    <p className="text-sm font-semibold text-slate-200">
+                    <p className="text-sm py-2 font-semibold text-slate-200">
                       Just exploring ModelOps?
                     </p>
+                    <button
+                      type="button"
+                      onClick={handleEnterPreview}
+                      disabled={status === "connecting"}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-500/[0.08] px-5 py-3 text-sm font-semibold text-indigo-200 transition hover:border-indigo-400/50 hover:bg-indigo-500/[0.15] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Preview Website
+
+                      <span aria-hidden="true">↗</span>
+                    </button>
 
                     <p className="mt-1 text-xs leading-5 text-slate-500">
                       Explore the platform without starting Docker or
@@ -1075,16 +1085,7 @@ function App() {
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleEnterPreview}
-                    disabled={status === "connecting"}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-500/[0.08] px-5 py-3 text-sm font-semibold text-indigo-200 transition hover:border-indigo-400/50 hover:bg-indigo-500/[0.15] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Preview Website
 
-                    <span aria-hidden="true">↗</span>
-                  </button>
 
                   <p className="mt-2 text-center text-[10px] text-slate-600">
                     No pairing code or local runtime required.

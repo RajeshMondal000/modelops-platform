@@ -795,6 +795,17 @@ def test_deployment_observability_metrics_and_logs(
         "pids_limit": 64,
         "network_rx_bytes": 1024,
         "network_tx_bytes": 2048,
+        "container_name": (
+            "modelops-serving-12345678-1234-5678-1234-567812345678"
+            ),
+        "container_id": "b" * 64,
+        "image": "modelops-serving:0.1.0",
+
+        "container_created_at": "2026-12-01T00:00:00Z",
+        "container_started_at": "2026-12-01T00:01:00Z",
+        "container_exit_code": 0,
+
+        "cpu_limit_nanos": 500_000_000,
     }
 
     logs_payload = {
@@ -835,6 +846,27 @@ def test_deployment_observability_metrics_and_logs(
     assert metrics_result["cpu_percent"] == 24.5
     assert metrics_result["memory_percent"] == 12.5
     assert metrics_result["pids_current"] == 8
+    assert metrics_result["container_name"].startswith(
+        "modelops-serving-"
+    )
+
+    assert metrics_result["container_id"] == "b" * 64
+
+    assert metrics_result["image"] == (
+        "modelops-serving:0.1.0"
+    )
+
+    assert metrics_result["container_created_at"] == (
+        "2026-12-01T00:00:00Z"
+    )
+
+    assert metrics_result["container_started_at"] == (
+        "2026-12-01T00:01:00Z"
+    )
+
+    assert metrics_result["container_exit_code"] == 0
+
+    assert metrics_result["cpu_limit_nanos"] == 500_000_000
 
     logs = client.get(
         f"/api/v1/deployments/{deployment_id}/logs?tail=100",

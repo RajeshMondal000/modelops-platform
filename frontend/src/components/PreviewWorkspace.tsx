@@ -4,6 +4,8 @@ import WorkspaceSectionCard from "./WorkspaceSectionCard";
 import WorkspaceHowToUse from "./WorkspaceHowToUse";
 import { MobileWorkspaceNavigation } from "./WorkspaceNavigation";
 import BrandLogo from "./BrandLogo";
+import PreviewDeploymentObservability
+    from "./PreviewDeploymentObservability";
 
 import {
     WORKSPACE_NAV_GROUPS,
@@ -926,8 +928,8 @@ function PreviewTraining() {
                             <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.06]">
                                 <div
                                     className={`h-full rounded-full ${model.selected
-                                            ? "bg-gradient-to-r from-emerald-500 to-cyan-400"
-                                            : "bg-gradient-to-r from-indigo-500 to-violet-400"
+                                        ? "bg-gradient-to-r from-emerald-500 to-cyan-400"
+                                        : "bg-gradient-to-r from-indigo-500 to-violet-400"
                                         }`}
                                     style={{
                                         width: `${model.score * 100}%`,
@@ -1218,6 +1220,8 @@ function PreviewDeployments() {
                     ))}
                 </div>
             </DemoPanel>
+
+            <PreviewDeploymentObservability />
         </div>
     );
 }
