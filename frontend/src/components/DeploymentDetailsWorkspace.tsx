@@ -16,6 +16,9 @@ import {
     type DeploymentPrediction,
 } from "../services/deployments";
 
+import DeploymentObservabilityCharts, {
+    type DeploymentMetricSample,
+} from "./DeploymentObservabilityCharts";
 
 export type DeploymentAction =
     | "start"
@@ -260,6 +263,107 @@ export default function DeploymentDetailsWorkspace({
     const [copyNotice, setCopyNotice] =
         useState("");
 
+    const deploymentMetricsKey =
+        `${deployment.id}:${deployment.started_at ?? ""}`;
+
+    const [metricsHistoryState, setMetricsHistoryState] = useState<{
+        key: string;
+        samples: DeploymentMetricSample[];
+    }>(() => ({
+        key: deploymentMetricsKey,
+        samples: [],
+    }));
+
+    const metricsHistory =
+        metricsHistoryState.key === deploymentMetricsKey
+            ? metricsHistoryState.samples
+            : [];
+
+    const recordMetricsSample = useCallback(
+        (result: DeploymentMetrics) => {
+            if (!result.available) return;
+
+            const sampledAt =
+                result.sampled_at ?? new Date().toISOString();
+
+            const sampledAtMs = Date.parse(sampledAt);
+
+            setMetricsHistoryState((currentState) => {
+                const previousSamples =
+                    currentState.key === deploymentMetricsKey
+                        ? currentState.samples
+                        : [];
+
+                const previous =
+                    previousSamples[previousSamples.length - 1];
+
+                const previousTime = previous
+                    ? Date.parse(previous.sampled_at)
+                    : NaN;
+
+                const elapsedSeconds =
+                    Number.isFinite(sampledAtMs) &&
+                        Number.isFinite(previousTime) &&
+                        sampledAtMs > previousTime
+                        ? (sampledAtMs - previousTime) / 1000
+                        : 5;
+
+                const calculateRate = (
+                    current: number | null,
+                    previousValue: number | null,
+                ): number | null => {
+                    if (
+                        current == null ||
+                        previousValue == null
+                    ) {
+                        return null;
+                    }
+
+                    // Docker network counters are cumulative.
+                    // Handle a counter reset after container restart.
+                    const delta =
+                        current >= previousValue
+                            ? current - previousValue
+                            : current;
+
+                    return delta / Math.max(elapsedSeconds, 0.001);
+                };
+
+                const sample: DeploymentMetricSample = {
+                    sampled_at: sampledAt,
+
+                    cpu_percent: result.cpu_percent,
+                    memory_percent: result.memory_percent,
+
+                    pids_current: result.pids_current,
+                    pids_limit: result.pids_limit,
+
+                    network_rx_bytes: result.network_rx_bytes,
+                    network_tx_bytes: result.network_tx_bytes,
+
+                    network_rx_bytes_per_second: calculateRate(
+                        result.network_rx_bytes,
+                        previous?.network_rx_bytes ?? null,
+                    ),
+
+                    network_tx_bytes_per_second: calculateRate(
+                        result.network_tx_bytes,
+                        previous?.network_tx_bytes ?? null,
+                    ),
+                };
+
+                return {
+                    key: deploymentMetricsKey,
+                    samples: [
+                        ...previousSamples,
+                        sample,
+                    ].slice(-60),
+                };
+            });
+        },
+        [deploymentMetricsKey],
+    );
+
     const isMetricsLoading =
         metricsLoading ||
         (activeTab === "monitoring" &&
@@ -306,6 +410,7 @@ export default function DeploymentDetailsWorkspace({
             );
 
             setMetrics(result);
+            recordMetricsSample(result);
 
         } catch (err) {
             setMetricsError(getErrorMessage(err));
@@ -313,7 +418,7 @@ export default function DeploymentDetailsWorkspace({
         } finally {
             setMetricsLoading(false);
         }
-    }, [deployment.id]);
+    }, [deployment.id, recordMetricsSample]);
 
 
     useEffect(() => {
@@ -339,6 +444,7 @@ export default function DeploymentDetailsWorkspace({
 
                 if (!cancelled) {
                     setMetrics(result);
+                    recordMetricsSample(result);
                     setMetricsError("");
                 }
 
@@ -370,9 +476,8 @@ export default function DeploymentDetailsWorkspace({
         activeTab,
         deployment.id,
         deployment.status,
+        recordMetricsSample,
     ]);
-
-
     // -----------------------------------------
     // LOGS
     // -----------------------------------------
@@ -1088,6 +1193,11 @@ export default function DeploymentDetailsWorkspace({
                             </div>
 
 
+                            <DeploymentObservabilityCharts
+                                history={metricsHistory}
+                            />
+
+
                             {metrics?.available &&
                                 metrics.memory_percent != null && (
 
@@ -1155,6 +1265,79 @@ export default function DeploymentDetailsWorkspace({
                                 </div>
 
                             </div>
+
+
+                            {metrics?.container_name && (
+                                <div className="rounded-xl border border-white/10 bg-[#080b12] p-5">
+                                    <div>
+                                        <h4 className="font-semibold text-white">
+                                            Runtime container identity
+                                        </h4>
+
+                                        <p className="mt-1 text-xs text-slate-500">
+                                            Docker container metadata and configured resource allocation.
+                                        </p>
+                                    </div>
+
+                                    <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                                        <InfoCard
+                                            label="Container name"
+                                            value={metrics.container_name}
+                                            mono
+                                        />
+
+                                        <InfoCard
+                                            label="Container ID"
+                                            value={
+                                                metrics.container_id
+                                                    ? `${metrics.container_id.slice(0, 12)}…`
+                                                    : "—"
+                                            }
+                                            mono
+                                        />
+
+                                        <InfoCard
+                                            label="Serving image"
+                                            value={metrics.image ?? "—"}
+                                            mono
+                                        />
+
+                                        <InfoCard
+                                            label="CPU allocation"
+                                            value={
+                                                metrics.cpu_limit_nanos != null
+                                                    ? `${(
+                                                        metrics.cpu_limit_nanos / 1_000_000_000
+                                                    ).toFixed(2)} vCPU`
+                                                    : "—"
+                                            }
+                                        />
+
+                                        <InfoCard
+                                            label="Container created"
+                                            value={formatDate(
+                                                metrics.container_created_at,
+                                            )}
+                                        />
+
+                                        <InfoCard
+                                            label="Container started"
+                                            value={formatDate(
+                                                metrics.container_started_at,
+                                            )}
+                                        />
+
+                                        <InfoCard
+                                            label="Exit code"
+                                            value={
+                                                metrics.container_exit_code != null
+                                                    ? String(metrics.container_exit_code)
+                                                    : "—"
+                                            }
+                                        />
+                                    </div>
+                                </div>
+                            )}
                         </>
                     )}
 

@@ -163,6 +163,16 @@ class DeploymentMetricsResponse(BaseModel):
     network_rx_bytes: int | None = None
     network_tx_bytes: int | None = None
 
+    container_name: str | None = None
+    container_id: str | None = None
+    image: str | None = None
+
+    container_created_at: str | None = None
+    container_started_at: str | None = None
+    container_exit_code: int | None = None
+
+    cpu_limit_nanos: int | None = None
+
 
 class DeploymentLogsResponse(BaseModel):
     deployment_id: str

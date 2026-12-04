@@ -98,6 +98,15 @@ export interface DeploymentMetrics {
 
     network_rx_bytes: number | null;
     network_tx_bytes: number | null;
+    container_name: string | null;
+    container_id: string | null;
+    image: string | null;
+
+    container_created_at: string | null;
+    container_started_at: string | null;
+    container_exit_code: number | null;
+
+    cpu_limit_nanos: number | null;
 }
 
 

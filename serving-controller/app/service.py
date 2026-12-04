@@ -200,6 +200,7 @@ def calculate_container_metrics(
         "network_tx_bytes": network_tx_bytes,
     }
 
+
 class ControllerNotFoundError(RuntimeError):
     pass
 
@@ -425,6 +426,7 @@ async def create_container(
 
     return serialize_container(inspect, deployment_id_text)
 
+
 async def get_container(
     engine: DockerEngineClient,
     deployment_id: UUID,
@@ -543,15 +545,24 @@ async def get_container_metrics(
         inspect.get("State", {}).get("Status")
         or "unknown"
     )
+    container = serialize_container(
+        inspect,
+        deployment_id_text,
+    )
+
+    runtime_metadata = {
+        "container_name": container["container_name"],
+        "container_id": container["container_id"],
+        "image": container["image"],
+        "container_created_at": container.get("created_at"),
+        "container_started_at": container.get("started_at"),
+        "container_exit_code": container.get("exit_code"),
+        "cpu_limit_nanos": container["cpu_limit_nanos"],
+    }
 
     if state != "running":
         # A stopped container has no meaningful current CPU snapshot.
         # Preserve its configured allocation information.
-        container = serialize_container(
-            inspect,
-            deployment_id_text,
-        )
-
         return {
             "deployment_id": deployment_id_text,
             "available": False,
@@ -568,6 +579,7 @@ async def get_container_metrics(
             "pids_limit": container["pids_limit"],
             "network_rx_bytes": None,
             "network_tx_bytes": None,
+            **runtime_metadata,
         }
 
     try:
@@ -582,11 +594,16 @@ async def get_container_metrics(
 
         raise ControllerUnavailableError(str(exc)) from exc
 
-    return calculate_container_metrics(
+    metrics = calculate_container_metrics(
         stats=stats,
         inspect=inspect,
         deployment_id=deployment_id_text,
     )
+
+    return {
+        **metrics,
+        **runtime_metadata,
+    }
 
 
 async def get_container_logs(
