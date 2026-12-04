@@ -1420,7 +1420,7 @@ export default function PreviewWorkspace({
                             className={[
                                 index === 0
                                     ? "pb-3"
-                                    : "border-t border-white/[0.08] py-3",
+                                    : "border-t border-white/[0.08] py-2",
                             ].join(" ")}
                         >
                             <div className="space-y-1">
@@ -1465,38 +1465,13 @@ export default function PreviewWorkspace({
 
                 {/* PREVIEW SIDEBAR FOOTER */}
 
-                <div className="shrink-0 border-t border-white/[0.07] p-3">
+                <div className="shrink-0 border-t border-white/[0.07] p-2">
 
-                    {/* PREVIEW MODE CARD (Red / Rose Glow) */}
-                    <div className="group relative mb-3 overflow-hidden rounded-xl bg-rose-500/15 p-[1px] shadow-[0_0_16px_rgba(244,63,94,0.12)] transition-shadow duration-300 hover:shadow-[0_0_20px_rgba(244,63,94,0.25)]">
-                        {/* Rotating boundary glow */}
-                        <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_230deg,#fb7185_300deg,#f97316_340deg,transparent_360deg)] opacity-85 transition-opacity duration-300 group-hover:opacity-100"
-                        />
-
-                        {/* Inner surface */}
-                        <div className="relative z-10 rounded-[11px] bg-[#0c121e] px-3 py-2.5">
-                            <div className="flex items-center gap-2">
-                                <span className="size-2 rounded-full bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.8)]" />
-
-                                <span className="text-xs font-semibold text-rose-300">
-                                    Preview mode
-                                </span>
-                            </div>
-
-                            <p className="mt-1 text-[10px] text-slate-400">
-                                Sample information only
-                            </p>
-                        </div>
-                    </div>
-
-
-                    {/* CONNECT LOCAL RUNTIME BUTTON (Emerald / Green Glow) */}
+                    {/* COMBINED PREVIEW MODE & CONNECT LOCAL RUNTIME BUTTON */}
                     <button
                         type="button"
                         onClick={onExit}
-                        className="group relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-emerald-500/15 p-[1px] transition-shadow duration-300 hover:shadow-[0_0_18px_rgba(16,185,129,0.28)]"
+                        className="group relative flex w-full flex-col overflow-hidden rounded-xl bg-emerald-500/15 p-[1px] text-left shadow-[0_0_16px_rgba(16,185,129,0.12)] transition-shadow duration-300 hover:shadow-[0_0_20px_rgba(16,185,129,0.28)]"
                     >
                         {/* Rotating boundary glow */}
                         <span
@@ -1505,8 +1480,28 @@ export default function PreviewWorkspace({
                         />
 
                         {/* Inner surface */}
-                        <span className="relative z-10 flex w-full items-center justify-center rounded-[7px] bg-[#0c121e] px-3 py-2.5 text-xs font-semibold text-emerald-300 transition-colors duration-300 group-hover:bg-[#0f1926] group-hover:text-emerald-200">
-                            ← Connect local runtime
+                        <span className="relative z-10 flex w-full flex-col rounded-[11px] bg-[#0c121e] transition-colors duration-300 group-hover:bg-[#0f1926]">
+                            {/* Top status strip: Preview mode */}
+                            <span className="flex items-center justify-between border-b border-white/[0.06] bg-rose-500/[0.06] px-3 py-1.5">
+                                <span className="flex items-center gap-1.5">
+                                    <span className="size-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.85)]" />
+                                    <span className="text-[10px] font-semibold text-rose-300">
+                                        Preview mode
+                                    </span>
+                                </span>
+
+                                <span className="text-[9px] text-slate-400">
+                                    Sample data
+                                </span>
+                            </span>
+
+                            {/* Main CTA: Connect to local runtime */}
+                            <span className="flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-emerald-300 transition-colors duration-300 group-hover:text-emerald-200">
+                                <span className="transition-transform duration-300 group-hover:-translate-x-0.5">
+                                    ←
+                                </span>
+                                <span>Connect to local runtime</span>
+                            </span>
                         </span>
                     </button>
 
