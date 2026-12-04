@@ -13,6 +13,14 @@ import {
     type WorkspaceView,
 } from "./workspaceNavgroupMeta";
 
+import {
+    PreviewOverviewCharts,
+    PreviewDatasetCharts,
+    PreviewTrainingCharts,
+    PreviewRegistryCharts,
+    PreviewMonitoringCharts,
+} from "./PreviewLifecycleCharts";
+
 interface Props {
     onExit: () => void;
 }
@@ -532,6 +540,8 @@ function PreviewOverview({
                 />
             </div>
 
+            <PreviewOverviewCharts />
+
 
             <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
 
@@ -764,6 +774,7 @@ function PreviewDatasets() {
                     <DemoUnavailableButton>Prepare dataset</DemoUnavailableButton>
                 </div>
             </DemoPanel>
+            <PreviewDatasetCharts />
         </div>
     );
 }
@@ -1021,6 +1032,7 @@ function PreviewTraining() {
                     ))}
                 </div>
             </DemoPanel>
+            <PreviewTrainingCharts />
         </div>
     );
 }
@@ -1081,6 +1093,8 @@ function PreviewRegistry() {
                     ))}
                 </div>
             </DemoPanel>
+
+            <PreviewRegistryCharts />
 
 
             <DemoPanel
@@ -1345,6 +1359,7 @@ function PreviewMonitoring() {
                     </table>
                 </div>
             </DemoPanel>
+            <PreviewMonitoringCharts />
         </div>
     );
 }
