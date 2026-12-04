@@ -50,6 +50,7 @@ import {
   WORKSPACE_META,
   type WorkspaceView,
 } from "./components/workspaceNavgroupMeta";
+import DatasetProfileCharts from "./components/DatasetProfileCharts";
 
 function formatBytes(bytes: number): string {
 
@@ -1665,6 +1666,12 @@ function App() {
                           </div>
 
                         </div>
+
+                        {/* VISUAL DATA PROFILE */}
+
+                        <DatasetProfileCharts
+                          profile={selectedProfile}
+                        />
 
 
                         {/* DATA QUALITY */}
