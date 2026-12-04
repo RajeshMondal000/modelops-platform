@@ -1,10 +1,11 @@
 # ModelOps
 
-**End-to-end Machine Learning Operations platform.**
+**--End-to-end Machine Learning Operations platform.**
 ## Live app:** <https://modelops-platform-web.rjmn.workers.dev>  
 
 > ModelOps brings dataset management, preprocessing, model experimentation, model registration, containerized deployment, inference, and production monitoring into one workspace. The web interface can be hosted separately, while the execution runtime and ML infrastructure remain on the user's machine.
 
+![ModelOps front page](frontend/public/images/front.webp)
 
 ## What ModelOps provides
 
@@ -95,44 +96,6 @@ The drift analysis is implemented with Evidently and includes additional handlin
 ### Read-only preview workspace
 
 The frontend also includes a preview mode with fictional sample datasets, experiments, models, deployments, and monitoring information. It is only to show the features. It does not require Docker or a connected backend and is intended only for exploring the interface; it does not operate on real runtime data.
-
-## Architecture
-
-```mermaid
-flowchart TB
-    Browser[Browser]
-    Frontend[React + TypeScript frontend\nLocal Vite server or Cloudflare Workers]
-    API[FastAPI local runtime\n127.0.0.1:8000]
-
-    DB[(PostgreSQL\nmetadata and runtime devices)]
-    Uploads[(Docker volume\nCSV datasets and preprocessing artifacts)]
-    Broker[RabbitMQ]
-    Worker[Celery training worker]
-    MLflow[MLflow tracking and registry]
-    ObjectStore[(RustFS\nS3-compatible artifact storage)]
-
-    Controller[Serving controller]
-    Guard[Docker API guard]
-    Docker[Docker Engine]
-    Models[Isolated model-serving containers]
-
-    Browser --> Frontend
-    Frontend -->|Authenticated requests to local runtime| API
-    API --> DB
-    API --> Uploads
-    API --> Broker
-    Broker --> Worker
-    Worker --> DB
-    Worker --> MLflow
-    API --> MLflow
-    MLflow --> ObjectStore
-    API --> Controller
-    Controller --> Guard
-    Guard --> Docker
-    Docker --> Models
-    Models -->|Internal serving network| API
-    API -->|Inference telemetry and drift workflows| DB
-```
 
 ### Runtime components
 
