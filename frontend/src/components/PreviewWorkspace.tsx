@@ -512,7 +512,16 @@ function PreviewOverview({
     onNavigate: (view: WorkspaceView) => void;
 }) {
     return (
-        <div className="space-y-6">
+        <div className="space-y-4">
+
+            <div className="mb-4">
+                <h3 className="text-lg font-semibold text-white">
+                    Workspace summary
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                    Current records from your local runtime.
+                </p>
+            </div>
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 <DemoMetric
