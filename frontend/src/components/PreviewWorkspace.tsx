@@ -25,6 +25,12 @@ interface Props {
     onExit: () => void;
 }
 
+const SOCIAL_LINKS = [
+    { label: "GitHub", href: "https://github.com/RajeshMondal000" },
+    { label: "LinkedIn", href: "https://www.linkedin.com/in/rajesh-mondal000/" },
+    { label: "Portfolio", href: "https://rajesh-mondal.pages.dev/" },
+];
+
 const DEMO_DATASETS = [
     {
         name: "customer_churn_sample.csv",
@@ -359,7 +365,7 @@ function PreviewModeNotice({
                             </span>
 
                             <div>
-                                <p className="text-xs font-semibold text-white">
+                                <p className="text-xs  font-semibold text-white">
                                     Preview mode
                                 </p>
 
@@ -1452,62 +1458,80 @@ export default function PreviewWorkspace({
 
                 <div className="shrink-0 border-t border-white/[0.07] p-3">
 
-                    <div className="mb-3 rounded-xl border border-indigo-400/15 bg-indigo-400/[0.045] px-3 py-2.5">
-                        <div className="flex items-center gap-2">
-                            <span className="size-2 rounded-full bg-indigo-400" />
+                    {/* PREVIEW MODE CARD (Red / Rose Glow) */}
+                    <div className="group relative mb-3 overflow-hidden rounded-xl bg-rose-500/15 p-[1px] shadow-[0_0_16px_rgba(244,63,94,0.12)] transition-shadow duration-300 hover:shadow-[0_0_20px_rgba(244,63,94,0.25)]">
+                        {/* Rotating boundary glow */}
+                        <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_230deg,#fb7185_300deg,#f97316_340deg,transparent_360deg)] opacity-85 transition-opacity duration-300 group-hover:opacity-100"
+                        />
 
-                            <span className="text-xs font-semibold text-indigo-300">
-                                Preview mode
-                            </span>
+                        {/* Inner surface */}
+                        <div className="relative z-10 rounded-[11px] bg-[#0c121e] px-3 py-2.5">
+                            <div className="flex items-center gap-2">
+                                <span className="size-2 rounded-full bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.8)]" />
+
+                                <span className="text-xs font-semibold text-rose-300">
+                                    Preview mode
+                                </span>
+                            </div>
+
+                            <p className="mt-1 text-[10px] text-slate-400">
+                                Sample information only
+                            </p>
                         </div>
-
-                        <p className="mt-1 text-[10px] text-slate-500">
-                            Sample information only
-                        </p>
                     </div>
 
 
+                    {/* CONNECT LOCAL RUNTIME BUTTON (Emerald / Green Glow) */}
                     <button
                         type="button"
                         onClick={onExit}
-                        className="w-full rounded-lg border border-white/10 px-3 py-2.5 text-xs font-semibold text-slate-300 transition hover:border-indigo-400/30 hover:bg-indigo-500/[0.06] hover:text-indigo-200"
+                        className="group relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-emerald-500/15 p-[1px] transition-shadow duration-300 hover:shadow-[0_0_18px_rgba(16,185,129,0.28)]"
                     >
-                        ← Connect local runtime
+                        {/* Rotating boundary glow */}
+                        <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2 animate-[spin_3.5s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_230deg,#34d399_300deg,#2dd4bf_340deg,transparent_360deg)] opacity-80 transition-opacity duration-300 group-hover:opacity-100"
+                        />
+
+                        {/* Inner surface */}
+                        <span className="relative z-10 flex w-full items-center justify-center rounded-[7px] bg-[#0c121e] px-3 py-2.5 text-xs font-semibold text-emerald-300 transition-colors duration-300 group-hover:bg-[#0f1926] group-hover:text-emerald-200">
+                            ← Connect local runtime
+                        </span>
                     </button>
 
 
+                    {/* CONNECT / SOCIAL LINKS (Indigo / Sky Glow) */}
                     <div className="mt-3 border-t border-white/[0.05] pt-3">
                         <p className="mb-2 px-1 text-[9px] font-bold uppercase tracking-[0.16em] text-slate-600">
                             Connect
                         </p>
 
-                        <div className="flex flex-wrap gap-x-3 gap-y-1.5 px-1">
-                            <a
-                                href="https://github.com/RajeshMondal000"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[10px] font-medium text-slate-500 transition hover:text-indigo-300"
-                            >
-                                GitHub ↗
-                            </a>
+                        <div className="grid grid-cols-3 gap-1.5">
+                            {SOCIAL_LINKS.map((link) => (
+                                <a
+                                    key={link.label}
+                                    href={link.href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="group relative flex items-center justify-center overflow-hidden rounded-lg bg-white/[0.07] p-[1px] transition-shadow duration-300 hover:shadow-[0_0_14px_rgba(99,102,241,0.28)]"
+                                >
+                                    {/* Rotating boundary glow */}
+                                    <span
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2 animate-[spin_3s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_230deg,#818cf8_300deg,#38bdf8_340deg,transparent_360deg)] opacity-75 transition-opacity duration-300 group-hover:opacity-100"
+                                    />
 
-                            <a
-                                href="https://www.linkedin.com/in/rajesh-mondal000/"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[10px] font-medium text-slate-500 transition hover:text-indigo-300"
-                            >
-                                LinkedIn ↗
-                            </a>
-
-                            <a
-                                href="https://rajesh-mondal.pages.dev/"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[10px] font-medium text-slate-500 transition hover:text-indigo-300"
-                            >
-                                Portfolio ↗
-                            </a>
+                                    {/* Inner surface */}
+                                    <span className="relative z-10 flex w-full items-center justify-center gap-0.5 whitespace-nowrap rounded-[7px] bg-[#0c121e] px-1.5 py-1.5 text-[10px] font-medium text-slate-400 transition-colors duration-300 group-hover:bg-[#11192b] group-hover:text-indigo-200">
+                                        <span>{link.label}</span>
+                                        <span className="text-[9px] text-slate-500 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-indigo-300">
+                                            ↗
+                                        </span>
+                                    </span>
+                                </a>
+                            ))}
                         </div>
                     </div>
 
