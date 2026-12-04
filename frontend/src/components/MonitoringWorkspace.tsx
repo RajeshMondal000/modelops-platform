@@ -37,6 +37,7 @@ import type {
 } from "../services/telemetry";
 
 import WorkspaceSectionCard from "./WorkspaceSectionCard";
+import MonitoringAnalyticsCharts from "./MonitoringAnalyticsCharts";
 
 function getErrorMessage(error: unknown): string {
 
@@ -1236,6 +1237,21 @@ function MonitoringWorkspace() {
 
                 </div>
 
+            )}
+            {/* MONITORING ANALYTICS */}
+
+            {selectedVersion && (
+                <MonitoringAnalyticsCharts
+                    reports={visibleReports}
+                    activeReport={
+                        visibleActiveReport ??
+                        visibleReports.find(
+                            (report) => report.id === selectedReportId,
+                        ) ??
+                        null
+                    }
+                    telemetrySummary={visibleTelemetrySummary}
+                />
             )}
 
 

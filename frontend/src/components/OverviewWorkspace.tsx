@@ -13,6 +13,7 @@ import { listDeployments } from "../services/deployments";
 
 import type { WorkspaceView } from "./WorkspaceNavigation";
 import WorkspaceSectionCard from "./WorkspaceSectionCard";
+import OverviewAnalyticsCharts from "./OverviewAnalyticsCharts";
 
 interface Props {
     datasets: Dataset[];
@@ -404,6 +405,20 @@ export default function OverviewWorkspace({
                     />
                 </div>
             </section>
+
+            {/* OVERVIEW ANALYTICS */}
+
+            <OverviewAnalyticsCharts
+                datasets={datasets}
+                datasetTotal={datasetTotal}
+                preprocessingRuns={preprocessingRuns}
+                preprocessingTotal={preprocessingTotal}
+                trainingRuns={trainingRuns}
+                trainingTotal={trainingTotal}
+                registeredModels={registeredModels}
+                deployments={deployments}
+                deploymentTotal={deploymentTotal}
+            />
 
             {/* Main dashboard panels */}
             <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
