@@ -881,6 +881,77 @@ function PreviewTraining() {
                 </div>
             </DemoPanel>
 
+            <DemoPanel
+                title="Candidate score comparison"
+                description="Illustrative F1 weighted scores from the sample experiment."
+                action={<DemoBadge>Sample data</DemoBadge>}
+            >
+                <div className="space-y-5">
+                    {[
+                        {
+                            name: "Random Forest",
+                            score: 0.884,
+                            selected: true,
+                        },
+                        {
+                            name: "Decision Tree",
+                            score: 0.846,
+                            selected: false,
+                        },
+                        {
+                            name: "Logistic Regression",
+                            score: 0.821,
+                            selected: false,
+                        },
+                    ].map((model) => (
+                        <div key={model.name}>
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-xs font-medium text-slate-200">
+                                        {model.name}
+                                    </span>
+
+                                    {model.selected && (
+                                        <span className="rounded-md border border-emerald-400/15 bg-emerald-400/[0.06] px-2 py-0.5 text-[9px] font-semibold text-emerald-300">
+                                            BEST
+                                        </span>
+                                    )}
+                                </div>
+
+                                <span className="text-xs font-bold tabular-nums text-slate-200">
+                                    {model.score.toFixed(3)}
+                                </span>
+                            </div>
+
+                            <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.06]">
+                                <div
+                                    className={`h-full rounded-full ${model.selected
+                                            ? "bg-gradient-to-r from-emerald-500 to-cyan-400"
+                                            : "bg-gradient-to-r from-indigo-500 to-violet-400"
+                                        }`}
+                                    style={{
+                                        width: `${model.score * 100}%`,
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    ))}
+
+                    <div className="flex justify-between border-t border-white/[0.06] pt-3 text-[10px] text-slate-600">
+                        <span>0.00</span>
+                        <span>0.25</span>
+                        <span>0.50</span>
+                        <span>0.75</span>
+                        <span>1.00</span>
+                    </div>
+
+                    <p className="text-[10px] leading-5 text-slate-600">
+                        These values are fictional preview data. Connected
+                        experiments use actual cross-validation results.
+                    </p>
+                </div>
+            </DemoPanel>
+
 
             <DemoPanel
                 title="Candidate model comparison"

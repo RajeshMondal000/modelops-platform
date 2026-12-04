@@ -22,6 +22,10 @@ import {
     type CandidateResult,
 } from "../services/training";
 
+import TrainingAnalyticsCharts, {
+    TrainingHistoryStatusChart,
+} from "./TrainingAnalyticsCharts";
+
 import WorkspaceSectionCard from "./WorkspaceSectionCard";
 
 const CLASSIFICATION_MODELS: ModelName[] = [
@@ -946,6 +950,12 @@ export default function TrainingWorkspace() {
 
             </div>
 
+            <TrainingHistoryStatusChart
+                runs={trainingRuns}
+                totalRuns={totalTrainingRuns}
+                loading={loadingHistory}
+            />
+
 
             {/* TRAINING CONFIGURATION */}
 
@@ -1617,6 +1627,13 @@ export default function TrainingWorkspace() {
                                         </p>
 
                                     </div>
+
+                                    {/* TRAINING ANALYTICS */}
+
+                                    <TrainingAnalyticsCharts
+                                        key={selectedTrainingRun.id}
+                                        results={selectedTrainingRun.results}
+                                    />
 
 
                                     {/* TEST METRICS */}
